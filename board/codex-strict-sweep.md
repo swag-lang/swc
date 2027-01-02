@@ -1,3 +1,3 @@
-updated: 20270102T134423Z
-doing: Prompt 3 strict: migrate scalar shift and rotate optimizer tests
-files: tests/native/optimizer/{common_shift,complementary_shifts,shifted_masks,rotate_copies,variable_rotate}.swg; backlog/design.safety.md
+updated: 20270102T134516Z
+doing: Prompt 3 strict: migrate conditional shift optimizer cases
+files: tests/native/optimizer/{common_conditional_shift,common_conditional_shift_bmi,common_conditional_shift_narrow}.swg; backlog/design.safety.md

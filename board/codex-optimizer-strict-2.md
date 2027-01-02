@@ -1,3 +1,3 @@
-updated: 20270102T111121Z
-doing: Prompt 3: lot 101 optimizer commutative scalar arithmetic
-files: tests/native/optimizer/complemented_sum.swg; tests/native/optimizer/commutative_dying_operand.swg
+updated: 20270102T111158Z
+doing: Prompt 3: lot 102 optimizer scalar carry materialization
+files: tests/native/optimizer/carry_materialization.swg

@@ -1,3 +1,3 @@
-updated: 20270102T135453Z
-doing: Prompt 3 strict: migrate unclaimed native optimizer tests
-files: tests/native/optimizer exact files, avoiding other claims
+updated: 20270102T135734Z
+doing: Prompt 3 strict: probe optimizer median_of_three native test
+files: tests/native/optimizer/median_of_three.swg

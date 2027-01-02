@@ -98,7 +98,7 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     }
     Swag.require(view.document.rowCount() == 133,
                  Format.toString("expected 133 rows, got %", view.document.rowCount()))
-    Swag.require(view.document.columns[0] == "id" and view.document.displaySum(0) == 397)
+    Swag.require(view.document.columns[0] == "id" and view.document.displaySum(0).value == 397)
     Swag.require(view.document.cell(view.document.row(0), 1) == "ready")
     Swag.require(Utf8.endsWith(view.document.cell(view.document.row(1), 1), "\"\nend"))
     Swag.require(view.document.cell(view.document.row(132), 1) == "café")

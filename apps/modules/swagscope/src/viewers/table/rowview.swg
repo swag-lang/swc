@@ -149,7 +149,7 @@ impl Panel
         .footSumColumn = answer.sumColumn
         if answer.sumColumn < .kinds.count
         {
-            .footSum = groupThousands(answer.sum, .kinds[answer.sumColumn] == .Decimal)
+            .footSum = answer.sum.text(.kinds[answer.sumColumn] == .Decimal)
         }
 
         .rowLines.clear()

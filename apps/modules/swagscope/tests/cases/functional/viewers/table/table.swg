@@ -712,3 +712,54 @@ using Core, Pixel, Gui, Viewers
     Swag.require(Table.detectDelimiter("a.csv", "single\nvalue\n") == ',')
     Swag.require(Table.detectDelimiter("a.tsv", "a;b\n1;2\n") == '\t')
 }
+
+// Integers a `f64` cannot tell apart are added exactly, and a total that leaves the exact range
+// says that it is approximate.
+#test
+{
+    var total: Table.ColumnTotal
+    total.add("9007199254740993", 9007199254740993.0)
+    total.add("2", 2)
+    Swag.require(total.text(false) == "9 007 199 254 740 995")
+    total.add("-9,007,199,254,740,995", -9007199254740995.0)
+    Swag.require(total.text(false) == "0" and total.text(true) == "0.00")
+
+    var overflowed: Table.ColumnTotal
+    overflowed.add("9223372036854775807", 9223372036854775807.0)
+    overflowed.add("1", 1)
+    Swag.require(Utf8.startsWith(overflowed.text(false), "\u2248 "))
+
+    var huge: Table.ColumnTotal
+    huge.add("100000000000000000000000000", 1.0e26)
+    Swag.require(Utf8.startsWith(huge.text(true), "\u2248 "))
+}
+
+// Sorting, the foot of the table and the column profile keep every digit of large integers.
+#test
+{
+    Table.registerTexts(ref g_App)
+    var document = expect Table.parseDocument("id\n9007199254740993\n9007199254740992\n123456789012345678901\n123456789012345678900\n-9007199254740993\n-9007199254740992\n",
+                                              ',')
+    var host: Testing.HeadlessHost
+    host.setup(640, 360)
+    let view = Table.Panel.createDocument(ref host.root, #move document)
+
+    var query: Table.RowQuery
+    query.sorts.add({0})
+    query.kinds     = view.kinds
+    query.sumColumn = 0
+    let order = expect view.document.orderRows(ref query)
+    Swag.require(order.rows.count == 6)
+    let expected: [6] u32 = [4, 5, 1, 0, 3, 2]
+    for row, line in order.rows
+    {
+        Swag.require(row == expected[line])
+    }
+
+    var small = expect Table.parseDocument("id\n9007199254740993\n9007199254740992\n", ',')
+    let other = Table.Panel.createDocument(ref host.root, #move small)
+    other.profileColumns()
+    Swag.require(Utf8.contains(other.profileText(0),
+                               Format.toString(Table.texts().ui_Range, "9 007 199 254 740 992", "9 007 199 254 740 993").toString()))
+    Swag.require(other.document.displaySum(0).text(false) == "18 014 398 509 481 985")
+}

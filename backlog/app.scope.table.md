@@ -47,13 +47,14 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 - Tags: #bug #feature #i18n
 - Evidence: the first 128 rows infer text, integer, decimal or year-first date. The information
-  sheet reports contradictory cells and the displayed values keep their original spelling. Numeric
-  sort keys and sums go through `f64`. Distinct large integers can share a primary key and fall
-  back to spelling order, and sums can lose units. Same-day date values use
-  text for tie-breaking and there are no explicit time, boolean or null types.
-- Next: add a per-column type override, compare exact integers independently of floating point,
-  and define supported timestamp, decimal and locale input rules.
-- Done when: inferred and declared types report contradictions, large integers sort distinctly,
+  sheet reports contradictory cells and the displayed values keep their original spelling. Integer
+  columns sort exactly and sum exactly within the signed 64-bit range; a total outside it, or with
+  fractions beyond 2^53, is marked approximate. Column filters still compare numbers through `f64`,
+  so distinct integers above 2^53 can match the same operand. Same-day date values use text for
+  tie-breaking and there are no explicit time, boolean or null types.
+- Next: add a per-column type override, compare large integers exactly in column filters, and define
+  supported timestamp, decimal and locale input rules.
+- Done when: inferred and declared types report contradictions, filters tell large integers apart,
   declared dates and times sort chronologically across valid spellings, and supported numeric
   formats can be selected without changing source spelling.
 

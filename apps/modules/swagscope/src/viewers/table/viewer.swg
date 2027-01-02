@@ -153,7 +153,7 @@ private struct ColumnSample
     longest: u64
     numeric, textual, decimal: bool
     dates:   bool = true
-    sum:     f64
+    sum:     ColumnTotal
 }
 
 private impl ColumnSample
@@ -182,7 +182,7 @@ private impl ColumnSample
             var quantity: f64
             if quantityOf(value, ref quantity)
             {
-                .sum += quantity
+                .sum.add(value, quantity)
             }
         }
     }
@@ -228,7 +228,7 @@ struct Document
         headerLayout:     Array!{ColumnSample}
         dataLayout:       Array!{ColumnSample}
         openingSumColumn: u64 = Swag.U64.Max
-        openingSum:       f64
+        openingSum:       ColumnTotal
     }
 }
 
@@ -482,7 +482,7 @@ impl Document
         return {stats.kind(), Math.max(stats.longest, .columns[index].length)}
     }
 
-    mtd const displaySum(column: u64)->f64
+    mtd const displaySum(column: u64)->ColumnTotal
     {
         if .hasOpeningSum(column)
         {
@@ -492,9 +492,9 @@ impl Document
         return .sumValues(column)
     }
 
-    private mtd const sumValues(column: u64)->f64
+    private mtd const sumValues(column: u64)->ColumnTotal
     {
-        var total = 0.0_f64
+        var total: ColumnTotal
         for index in .rowCount()
         {
             if index % 1024 == 0 and Swag.isCancelled()
@@ -511,7 +511,7 @@ impl Document
             var value: f64
             if column < row.count and quantityOf(.cell(row, column), ref value)
             {
-                total += value
+                total.add(.cell(row, column), value)
             }
         }
 
@@ -560,7 +560,7 @@ impl Document
                 var quantity: f64
                 if .openingSumColumn < row.count and quantityOf(decoded.cell(deref row, .openingSumColumn), ref quantity)
                 {
-                    .openingSum += quantity
+                    .openingSum.add(decoded.cell(deref row, .openingSumColumn), quantity)
                 }
             }
         }
@@ -1157,9 +1157,9 @@ struct ColumnProfile
     empty:        u64
     inconsistent: u64
     quantities:   u64
-    minimum:      f64
-    maximum:      f64
-    sum:          f64
+    minimum:      Quantity
+    maximum:      Quantity
+    sum:          ColumnTotal
 }
 
 // The most columns the information sheet profiles; a wider table names how many it leaves out.
@@ -1224,7 +1224,18 @@ func groupThousands(value: f64, decimal: bool)->String
     let cents    = cast(u64, Math.round(Math.abs(value) * 100))
     let whole    = decimal ? cents / 100 : cast(u64, Math.round(Math.abs(value)))
     let negative = value < 0 and (decimal ? cents : whole) != 0
-    var digits   = Format.toString("%", whole)
+    var result   = groupDigits(Format.toString("%", whole))
+    if decimal
+    {
+        result += Format.toString(".%{02}", cents % 100)
+    }
+
+    return negative ? Format.toString("-%", result) : result
+}
+
+// Sets the thousands of a run of digits apart with a narrow space.
+func groupDigits(digits: String)->String
+{
     var result: String
     for byte, at in digits.toString()
     {
@@ -1236,12 +1247,7 @@ func groupThousands(value: f64, decimal: bool)->String
         result += cast(rune, byte)
     }
 
-    if decimal
-    {
-        result += Format.toString(".%{02}", cents % 100)
-    }
-
-    return negative ? Format.toString("-%", result) : result
+    return result
 }
 
 // Names the kind of delimited text that `delimiter` separates. Comma- and tab-separated text keep
@@ -1979,7 +1985,7 @@ private impl Panel
 
     mtd sumText(column: u64)->String
     {
-        return groupThousands(.document.displaySum(column), .kinds[column] == .Decimal)
+        return .document.displaySum(column).text(.kinds[column] == .Decimal)
     }
 
     // Returns the selected rows, or the focused one, as tab-separated text in the order on screen,
@@ -2871,9 +2877,18 @@ impl Panel
                 var value: f64
                 if column < .numeric.count and .numeric[column] and quantityOf(text, ref value)
                 {
-                    profile.minimum    = profile.quantities ? Math.min(profile.minimum, value) : value
-                    profile.maximum    = profile.quantities ? Math.max(profile.maximum, value) : value
-                    profile.sum        += value
+                    let quantity = Quantity.from(text, value)
+                    if not profile.quantities or quantity.compare(profile.minimum) < 0
+                    {
+                        profile.minimum = quantity
+                    }
+
+                    if not profile.quantities or quantity.compare(profile.maximum) > 0
+                    {
+                        profile.maximum = quantity
+                    }
+
+                    profile.sum.add(text, value)
                     profile.quantities += 1
                 }
             }
@@ -2889,8 +2904,8 @@ impl Panel
         if profile.quantities
         {
             let decimal = .kinds[column] == .Decimal
-            result += Format.toString(" · %", Format.toString(texts().ui_Range, groupThousands(profile.minimum, decimal), groupThousands(profile.maximum, decimal)))
-            result += Format.toString(" · %", Format.toString(texts().ui_Mean, groupThousands(profile.sum / cast(f64, profile.quantities), true)))
+            result += Format.toString(" · %", Format.toString(texts().ui_Range, profile.minimum.text(decimal), profile.maximum.text(decimal)))
+            result += Format.toString(" · %", Format.toString(texts().ui_Mean, approximateText(profile.sum.value / cast(f64, profile.quantities), true)))
         }
 
         if profile.empty

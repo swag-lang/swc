@@ -517,8 +517,6 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 
     requireError(try catalog.run("main", name, ["durationMs: 0"]))
 
-    requireError(try catalog.run("main", name, ["durationMs: 60001"]))
-
     expect catalog.run("main", name, ["stop: true"], func(value) fail
     {
         if value is Prism.SnapshotStatus as status

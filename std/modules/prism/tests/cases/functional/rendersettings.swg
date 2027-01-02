@@ -12,8 +12,7 @@ using Core.Math
         settings.setQuality(quality)
         Swag.require(settings.globalIllumination.enabled and settings.globalIllumination.rayBudget > 0)
         Swag.require(settings.screenSpace.enabled and settings.screenSpace.diffuse.enabled)
-        let advanced = quality == .High or quality == .UltraHigh
-        Swag.require(settings.screenSpace.diffuse.finalGather == (advanced ? FinalGatherMode.Adaptive : .Off))
+        Swag.require(settings.screenSpace.diffuse.finalGather == (quality == .Low ? FinalGatherMode.Off : .Adaptive))
         Swag.require(settings.screenSpace.occlusion.enabled == (quality != .Low))
         Swag.require(settings.bloom.intensity == 0.025 and settings.autoExposure.enabled)
         Swag.require(settings.toneMapper == .PbrNeutral and settings.autoExposure.localStrength == 0.125)
@@ -286,11 +285,10 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
         renderer.settings.setQuality(quality)
         renderer.settings.resolution.dynamic = false
         renderScreenSpace(ref device, ref renderer, 2, 64, 48, ref world)
-        let advanced = quality == .High or quality == .UltraHigh
         Swag.require(livePasses(ref renderer, "anti-aliasing") == (quality == .Low ? 0 : 1))
         Swag.require(livePasses(ref renderer, "temporal upscale") == 0)
-        Swag.require(livePasses(ref renderer, "diffuse trace") == (advanced ? 0 : 1))
-        Swag.require(livePasses(ref renderer, "adaptive final gather") == (advanced ? 1 : 0))
+        Swag.require(livePasses(ref renderer, "diffuse trace") == (quality == .Low ? 1 : 0))
+        Swag.require(livePasses(ref renderer, "adaptive final gather") == (quality == .Low ? 0 : 1))
         Swag.require(livePasses(ref renderer, "reflection trace") == (quality == .Medium ? 1 : 0))
         Swag.require(livePasses(ref renderer, "ambient occlusion") == (quality == .Low ? 0 : 1))
         Swag.require(livePasses(ref renderer, "volumetric fog") == 0)

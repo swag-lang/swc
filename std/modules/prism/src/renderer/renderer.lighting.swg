@@ -147,7 +147,13 @@ internal impl Renderer
             return {}
         }
 
-        let maps     = ref .shadows.virtual
+        // The cascades serve an interactive view until its first pages can draw.
+        let maps = ref .shadows.virtual
+        if .pipelineAdoption and maps.buildsGpu(.device)
+        {
+            return {}
+        }
+
         let settings = .settings.shadows.virtual
         let size     = VirtualShadowMaps.poolColumns(settings.poolSize) * VirtualShadowMaps.PageTexels
         if maps.poolSize != size
@@ -273,10 +279,13 @@ internal impl Renderer
             return
         }
 
+        // Most slots place nothing that changed: the clock, slower than such a slot, is read once for several.
+        const ClockSlots = 64_u64
         let initial = virtual.streamSlot
         while virtual.streamSlot < world.meshes.count
         {
-            if virtual.streamSlot != initial and not slice.hasRoom(virtual.streamPartUs * cast(f64, virtual.streamedParts.count))
+            let visited = virtual.streamSlot - initial
+            if visited and visited % ClockSlots == 0 and not slice.hasRoom(virtual.streamPartUs * cast(f64, virtual.streamedParts.count))
             {
                 return
             }
@@ -624,6 +633,12 @@ internal impl Renderer
     {
         if .wantsGlobalIllumination()
         {
+            // An interactive view draws without its probes rather than wait for their passes.
+            if .pipelineAdoption and not .globalIllumination.active and .globalIllumination.buildsPasses(.device, .settings.globalIllumination)
+            {
+                return
+            }
+
             var settings  = .settings.globalIllumination
             let automatic = settings.probeSpacing <= 0
             settings.retainScrolledProbes = settings.retainScrolledProbes or automatic

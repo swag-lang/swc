@@ -1110,6 +1110,13 @@ internal impl LightGrid
             return
         }
 
+        var wanted: Array!{ComputePipelineDesc}
+        for pass in ClusterPassCount
+        {
+            wanted.add({shaders: clusterShaders(pass), pushConstantBytes: cast(u32, #sizeof(Shading.LightClusterPush))})
+        }
+
+        try requirePipelines(device, wanted.toSlice())
         defer #fail
         {
             for ref pipeline in .clusterPipelines

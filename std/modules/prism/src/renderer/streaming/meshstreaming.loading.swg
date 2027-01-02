@@ -756,7 +756,7 @@ internal impl MeshStreaming
         let indices = mesh.eagerIndices ? mesh.eagerIndices : cast(u32, mesh.file!.indexCount)
         let request = mesh.head
         var header = MeshPackHeader{mesh: index, request: request, path: mesh.cookPath, localCook: mesh.localCook,
-                                    cook: mesh.cook, indexCount: indices}
+                                    cook: mesh.cook, indexCount: indices, cutsOnGpu: .cutsOnGpu}
         if let planner = .planner
         {
             .owners.remove(request.id())
@@ -821,6 +821,7 @@ internal impl MeshStreaming
         if mesh.cuts and mesh.clusters.isEmpty()
         {
             mesh.clusters    = #move header.clusters
+            mesh.topology    = #move header.topology
             mesh.rootBytes   = mesh.clusters.groups[mesh.clusters.root()].poolBytes
             .hasClusters     = true
             .clusterRevision += 1

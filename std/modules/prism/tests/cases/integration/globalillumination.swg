@@ -674,11 +674,12 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
         renderer.settings.screenSpace.diffuse.enabled = screen
         renderer.settings.tracedReflections.enabled   = hardwareBvh
         try renderer.upload(scene)
-        Swag.require(renderer.rayStructures.isBuilt() == hardwareBvh, "GI scene builds structures only for the hardware traversal case")
+        let supported = gpu.features().rayQuery and RayTracingScene.isSupported(gpu)
+        Swag.require(renderer.rayStructures.isBuilt() == supported, "a scene with probes builds the structures wherever the device has ray queries")
 
-        // Build hardware structures at upload, then disable their only non-GI consumer. The GI
-        // probe pass now compares ray queries with software traversal under the same settings.
+        // Both cases then use the same settings, so that only the traversal of the probes differs.
         renderer.settings.tracedReflections.enabled = false
+        renderer.probeRayQueries                    = hardwareBvh
         var world: RenderWorld
         world.extract(scene)
         let camera = giCamera({0, 0, 0}, 1.5)
@@ -688,8 +689,8 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
         }
 
         Swag.require(renderer.rayScene.placedCount() == 6)
-        Swag.require(renderer.rayScene.frame.hasTop() == hardwareBvh,
-                     "probe GI follows the selected BVH traversal path")
+        Swag.require(renderer.rayScene.frame.hasTop() == supported)
+        Swag.require(renderer.globalIllumination.traceRayQuery == hardwareBvh, "probe GI follows the selected BVH traversal path")
         var tracedProbes, readTop: bool
         let traceName = hardwareBvh ? "probe trace (hardware)" : "probe trace"
         for pass in renderer.graph.passes where pass.live and pass.name == traceName
@@ -768,6 +769,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
         renderer.settings.tracedReflections.enabled       = hardwareBvh
         try renderer.upload(scene)
         renderer.settings.tracedReflections.enabled = false
+        renderer.probeRayQueries                    = hardwareBvh
         var world: RenderWorld
         world.extract(scene)
         for _ in 8
@@ -1513,7 +1515,8 @@ struct GiTimedLayout
     let scene  = cornellRoom(0.5)
     let camera = giCamera({0, 0, 0}, 1.5)
 
-    const Names:   [5] string        = ["probe trace", "probe relocation", "probe irradiance", "probe distances", "forward"]
+    let hardware              = gpu.features().rayQuery and RayTracingScene.isSupported(gpu)
+    let names:   [5] string   = [hardware ? "probe trace (hardware)" : "probe trace", "probe relocation", "probe irradiance", "probe distances", "forward"]
     const Layouts: [2] GiTimedLayout = [{[5, 6, 5], 0.5, 64}, {[10, 12, 10], 0.25, 128}]
     for layout in Layouts
     {
@@ -1538,7 +1541,7 @@ struct GiTimedLayout
             gpuMs[enabled] = stats.recentGpu.median
             if enabled
             {
-                for name in Names
+                for name in names
                 {
                     var median: f64 = 0
                     for pass in stats.passes where pass.name == name

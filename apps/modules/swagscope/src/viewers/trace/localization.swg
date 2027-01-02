@@ -42,6 +42,8 @@ struct Texts
     ui_Arguments:                  string = "Event Details"
     ui_AssetType:                  string = "Asset type"
     ui_BytesRead:                  string = "Bytes read"
+    ui_ReplacedFrames:             string = "Frame timings replaced"
+    ui_ReplacedStreaming:          string = "Streaming events replaced"
     ui_Find:                       string = "Search Events"
     cmd_Fit:                       string = "Fit to View"
     cmd_ZoomMenu:                  string = "Zoom…"

@@ -246,3 +246,103 @@ func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)
     scheduler.mutex.unlock()
     Swag.require(remaining == 0)
 }
+
+// Counts the calls made by work that does not run as background work.
+func countNormal(count: *Swag.AtomicValue!{u32})
+{
+    if not Swag.getContext().background
+    {
+        count.add(1)
+    }
+}
+
+// What background work submits is background work too: a parallel range, a task or a group that one starts never
+// takes the place of normal work.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+    Swag.setWorkerCount(4)
+    Swag.drainWork()
+    var normal, outside: Swag.AtomicValue!{u32}
+
+    var parent: Swag.Task
+    parent.submit(func|ref normal|()
+    {
+        countNormal(ref normal)
+        parallel for |ref normal| index in 64
+        {
+            Swag.testSleep(cast(u32, index % 2))
+            countNormal(ref normal)
+        }
+
+        var child: Swag.Task
+        child.submit(func|ref normal|() { countNormal(ref normal) })
+        discard child.waitUnlessCancelled()
+        child.wait()
+    }, priority: .Background)
+    parent.wait()
+    Swag.require(not Swag.getContext().background)
+
+    // The same work from a normal task stays normal.
+    var other: Swag.Task
+    other.submit(func|ref outside|()
+    {
+        parallel for |ref outside| index in 64
+        {
+            Swag.testSleep(cast(u32, index % 2))
+            if Swag.getContext().background
+            {
+                outside.add(1)
+            }
+        }
+    })
+    other.wait()
+    Swag.require(outside.load() == 0)
+    Swag.require(normal.load() <= 1, "only the child that a join made urgent may run as normal work")
+}
+
+// A thread outside the pool that waits for normal work never runs a background unit, however many are ready.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+    Swag.setWorkerCount(4)
+    Swag.drainWork()
+    let waiting = Swag.getContext()
+    var stolen: Swag.AtomicValue!{u32}
+    var background: [64] Swag.Task
+    for ref task in background
+    {
+        task.submit(func|ref stolen, waiting|()
+        {
+            if Swag.getContext() == waiting
+            {
+                stolen.add(1)
+            }
+
+            Swag.testSleep(1)
+        }, priority: .Background)
+    }
+
+    var finished: Swag.AtomicFlag
+    var frame:    Swag.Task
+    frame.submit(func|ref finished|()
+    {
+        Swag.testSleep(10)
+        finished.raise()
+    })
+    Swag.helpUntil(func|ref finished|()->bool => finished.isRaised())
+    Swag.require(stolen.load() == 0)
+
+    // Waiting for one of them by name still runs it here when no worker has.
+    frame.wait()
+    for ref task in background
+    {
+        task.wait()
+    }
+}

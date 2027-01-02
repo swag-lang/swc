@@ -216,7 +216,7 @@ private func executorEntry(param: maybe *void)->u32
     enterWorkerContext(ref executor.context)
     if executor.priority == .Background
     {
-        discard __hostThreadEnterBackground()
+        discard enterPriority(background: true)
     }
 
     let sched = schedulerInstance()

@@ -171,3 +171,42 @@ private impl Renderer
     expect renderer.restoreSeedDraws(ref world, ref frame, published: true)
     Swag.require(renderer.drawItems.count == 1 and renderer.drawItems[0].primitive == 0)
 }
+
+// The error that settles most groups at once leaves the cut exactly as measuring every group.
+#test
+{
+    let dag  = wavesClusters(64)
+    var slow = dag
+    slow.groups[slow.root()].reach = {}
+    var settledGroups = 0_u64
+    for base in cutViews()
+    {
+        for shadow in 2
+        {
+            for error in [0_f32, 0.25, 1, 4, 64]
+            {
+                var view: MeshClusterView = base
+                view.shadow   = shadow != 0
+                view.adaptive = error == 1
+                view.resident = false
+                view.error    = error
+                if view.shadow
+                {
+                    view.depth = {0, 0, 0, 1}
+                }
+
+                var fast, full: Array!{f32}
+                dag.cut(ref fast, view)
+                slow.cut(ref full, view)
+                Swag.require(fast.toSlice() == full.toSlice())
+                let settled = dag.settledError(view)
+                for ref group in dag.groups where group.error <= settled
+                {
+                    settledGroups += 1
+                }
+            }
+        }
+    }
+
+    Swag.require(settledGroups > 0)
+}

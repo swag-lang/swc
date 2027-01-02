@@ -234,3 +234,50 @@ using Core
     streaming.followDemandOf(64)
     Swag.require(mesh.levels[0].request.isValid())
 }
+
+// A scene gives up its loads without waiting for the one a worker is decoding. The streaming that
+// takes its place goes on with its revisions.
+#test
+{
+    // Without threads, a request decodes before it returns: no load is ever in flight.
+    if Swag.jit()
+    {
+        return
+    }
+
+    var scheduler: StreamingScheduler
+    scheduler.executor.start()
+    defer scheduler.executor.close()
+    let bytes: [4] u8 = [1, 2, 3, 4]
+    var files: Streaming.MemorySource
+    files.add("mesh", bytes)
+    let streaming = MeshStreaming.create(null, false, ref scheduler)
+    defer MeshStreaming.close(streaming)
+    streaming.plans           = 7
+    streaming.clusterRevision = 3
+    streaming.clusterActivity = 5
+
+    var entered = Sync.Event.create()
+    var resume  = Sync.Event.create()
+    defer resume.signal()
+    let inside  = ref entered
+    let outside = ref resume
+    discard streaming.loader.request({source: ref files, resource: "mesh", size: bytes.count,
+                                      decode: func|inside, outside|(_: *Streaming.DecodeContext) fail
+                                      {
+                                          inside.signal()
+                                          outside.wait()
+                                      }})
+    entered.wait()
+    streaming.retire()
+    Swag.require(not streaming.retirement.isDone())
+
+    let next = MeshStreaming.create(null, false, ref scheduler)
+    defer MeshStreaming.close(next)
+    next.succeed(streaming)
+    Swag.require(next.plans == 7 and next.clusterRevision == 4 and next.clusterActivity == 6)
+
+    resume.signal()
+    streaming.retirement.wait()
+    Swag.require(streaming.loader.isDrained() and not streaming.planner)
+}

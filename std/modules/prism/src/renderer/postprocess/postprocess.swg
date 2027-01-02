@@ -131,7 +131,7 @@ impl PostProcess
         return {shaders: {vertex: CoverScreenSwag, fragment: odd ? OddSourceSwag : SourceSwag, name: odd ? "postsource.odd.frag" : "postsource.frag"},
                 cullMode: .None,
                 depthTest: false,
-                attachments: {color: .Rgba16Float, samples: 1},
+                attachments: {color: .Rgba16Float, samples: 1, depth: false},
                 pushConstantBytes: cast(u32, #sizeof(Shading.PostSourcePush))}
     }
 

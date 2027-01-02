@@ -337,6 +337,23 @@ impl MeshClusterDag
         return error * view.pixels * view.scale / Math.max(nearest, 0.0001)
     }
 
+    // Returns an error, in the primitive's local units, that the cut of `view` refines nowhere:
+    // it stays below the view's own where the whole hierarchy comes nearest. Most groups of a
+    // distant instance are finer, and one comparison settles them.
+    mtd const settledError(view: MeshClusterView)->f32
+    {
+        let reach  = .groups[.root()].reach
+        let pixels = view.pixels * view.scale
+        if view.error == 0 or reach.isEmpty() or pixels <= 0
+        {
+            return -1
+        }
+
+        // The margin covers the rounding of the distance and of the projection.
+        const Margin = 0.999_f32
+        return Margin * view.error * Math.max(view.nearest(reach.transformed(view.transform)), 0.0001) / pixels
+    }
+
     // Fills `refine` with, for each group, the screen pixels whose error makes the cut refine it,
     // the largest of its own and of the groups below it, and zero when the cut does not refine it.
     mtd const cut(refine: *Array!{f32}, view: MeshClusterView)
@@ -349,15 +366,16 @@ impl MeshClusterDag
         }
 
         // What each group asks, finest first, raises every group its products belong to.
-        let root = .root()
-        for group, number in .groups
+        let root    = .root()
+        let settled = .settledError(view)
+        for ref group, number in .groups
         {
             var value = refine[number]
             if number == root
             {
                 value = RootPriority
             }
-            else
+            else if group.error > settled
             {
                 let projected = .projectedError(group, view)
                 if projected > view.error
@@ -1330,7 +1348,7 @@ private impl Renderer
         cluster.resident          = false
         streaming.residentRegions -= 1
         streaming.releasedRegions += 1
-        .clusterTables.markPageResidency(streaming, mesh)
+        .clusterTables.markPageResidency(streaming, mesh, number)
     }
 
     // Requests the resource of a cluster the plan keeps, or, once it is read, lists it in
@@ -1537,7 +1555,7 @@ private impl Renderer
         dag.residency             += dag.isGroupResident(cluster.group) ? 1 : 0
         streaming.residentRegions += 1
         streaming.loadedRegions   += 1
-        .clusterTables.markPageResidency(streaming, meshIndex)
+        .clusterTables.markPageResidency(streaming, meshIndex, number)
         streaming.loader.release(cluster.request)
         cluster.request = {}
         cluster.mapped = null

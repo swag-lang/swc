@@ -147,6 +147,11 @@ struct RendererMemory
         meshWaitingCook: u32             // Of the missing ones, primitives waiting for memory to finish cooking.
         meshFailed:     u32              // Of the missing ones, primitives that could not be loaded.
         meshCoarse:     u32              // Of the visible ones, primitives whose finest resident classic level exceeds the camera error. Cluster cuts can supply finer detail.
+        pagesWanted:    u32              // Cluster pages the views of the current plan ask for.
+        pagesMissing:   u32              // Of those, pages that are not drawable yet.
+        pagesReading:   u32              // Of the missing ones, pages being read or copied to the device.
+        pagesMissingBytes: u64           // Bytes the missing pages take once resident.
+        pagesIdleBytes: u64              // Bytes of resident pages that no view of the current plan asks for.
         imageVisible:   u32              // Streamed images in the latest published demand sample.
         imageMissing:   u32              // Of those, images with no drawable level.
         imageFailed:    u32              // Of those, images that could not be loaded.
@@ -208,6 +213,29 @@ impl Renderer
             result.meshWaitingCook = meshes.missingWaiting
             result.meshFailed  = meshes.missingFailed
             result.meshCoarse  = meshes.coarse
+            for load in meshes.clusterDemand where load.mesh < meshes.meshes.count
+            {
+                let dag = ref meshes.meshes[load.mesh].clusters
+                if load.cluster >= dag.clusters.count
+                {
+                    continue
+                }
+
+                let page = ref dag.clusters[load.cluster]
+                if load.priority <= 0
+                {
+                    result.pagesIdleBytes += page.resident ? page.poolBytes() : 0
+                    continue
+                }
+
+                result.pagesWanted += 1
+                if not page.resident
+                {
+                    result.pagesMissing      += 1
+                    result.pagesReading      += page.request.isValid() or page.uploadSequence != 0 ? 1 : 0
+                    result.pagesMissingBytes += page.poolBytes()
+                }
+            }
         }
 
         if let images = .imageStreaming

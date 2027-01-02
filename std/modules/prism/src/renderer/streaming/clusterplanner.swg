@@ -572,6 +572,8 @@ impl Renderer
 
         if room
         {
+            let uploading = .frameProfiler.beginJob("stream cluster uploads")
+            defer .frameProfiler.endJob(uploading)
             try .uploadReadClusters(streaming, planner, spent, frame, poolBudget)
         }
 
@@ -621,6 +623,8 @@ impl Renderer
             let limit = Math.min(room, ClusterPagePool.payloadLimit(poolLimit))
             let spare = Math.min(.meshUploadRoom(0), limit)
             let eager = planner.kept == 0 or limit == 0 ? planner.order.count : planner.urgent
+            let applying = .frameProfiler.beginJob("stream cluster plan")
+            defer .frameProfiler.endJob(applying)
             while planner.drop != planner.order.count
             {
                 if not streaming.untimed and clock.elapsedMicroseconds() >= frame.share(ClusterPlanner.StepShare, ClusterPlanner.MinStepMicros)

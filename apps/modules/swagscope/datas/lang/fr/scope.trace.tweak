@@ -31,6 +31,8 @@ ui_Children Événements imbriqués
 ui_Arguments Détails de l’événement
 ui_AssetType Type de ressource
 ui_BytesRead Octets lus
+ui_ReplacedFrames Mesures d’images remplacées
+ui_ReplacedStreaming Événements de streaming remplacés
 ui_Find Rechercher des événements
 cmd_Fit Ajuster à la vue
 cmd_ZoomMenu Zoom…

@@ -451,9 +451,28 @@ impl GlobalIllumination
         .passes = [{me, .Schedule}, {me, .Trace}, {me, .Light}, {me, .Cache}, {me, .Relocate}, {me, .Irradiance}, {me, .Visibility}]
     }
 
-    private func compile(device: IDevice, stage: ProbeStage)->PipelineHandle fail
+    private func compile(device: IDevice, stage: ProbeStage)->PipelineHandle fail => try device.createComputePipeline(passDesc(stage))
+
+    private func passDesc(stage: ProbeStage)->ComputePipelineDesc
     {
-        return try device.createComputePipeline({shaders: passShaders(stage), pushConstantBytes: cast(u32, #sizeof(Shading.ProbePush))})
+        return {shaders: passShaders(stage), pushConstantBytes: cast(u32, #sizeof(Shading.ProbePush))}
+    }
+
+    // Reports whether the device still builds the passes that [[prepare]] creates with a volume.
+    mtd const buildsPasses(device: IDevice, settings: GlobalIlluminationSettings)->bool
+    {
+        if .data.isValid()
+        {
+            return false
+        }
+
+        var compute: Array!{ComputePipelineDesc}
+        for stage in [ProbeStage.Schedule, .Cache, .Relocate, .Irradiance, .Visibility] where stage != .Cache or settings.useRadianceCache
+        {
+            compute.add(passDesc(stage))
+        }
+
+        return buildsPipelines(device, compute.toSlice())
     }
 
     // Returns the shaders of a pass that traces no ray.

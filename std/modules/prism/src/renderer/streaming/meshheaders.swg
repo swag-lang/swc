@@ -14,6 +14,8 @@ struct MeshPackHeader
     prefixSize: u64
     pack:       maybe *Streaming.Pack.Source
     clusters:   MeshClusterDag
+    cutsOnGpu:  bool                // Whether the GPU cuts the hierarchy, and wants its packed topology.
+    topology:   ClusterTopology
     levels:     Array!{StreamedMeshLevel}
 }
 
@@ -78,6 +80,11 @@ impl MeshPackHeader
 
                 .levels.add({part: range, error: info.error, indexCount: info.indexCount, bytes: range.size})
             }
+        }
+
+        if .cutsOnGpu and not .clusters.isEmpty()
+        {
+            .topology = ClusterCutTables.packTopology(ref .clusters)
         }
 
         .pack = Memory.new!{Streaming.Pack.Source}()

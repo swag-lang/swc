@@ -27,6 +27,20 @@ impl Application
 {
     internal mtd releaseNativeApplication() { .releaseNativeFrameTimer() }
 
+    // Puts the calling thread before the ordinary ones, and returns the priority to restore.
+    internal func enterFramePriority()->s32
+    {
+        let previous = catch GetThreadPriority(GetCurrentThread()) orelse THREAD_PRIORITY_NORMAL
+        discard catch SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST)
+        return previous
+    }
+
+    // Restores the priority that [[Gui.Application.enterFramePriority]] returned.
+    internal func leaveFramePriority(previous: s32)
+    {
+        discard catch SetThreadPriority(GetCurrentThread(), previous)
+    }
+
     internal mtd releaseNativeFrameTimer()
     {
         if .frameTimer
@@ -62,6 +76,10 @@ impl Application
         }
 
         var waitUs = turnUs - elapsed
+        if .nextCycleUs
+        {
+            waitUs = Math.min(waitUs, .nextCycleUs)
+        }
 
         for timer in .timers where not timer.isPendingRemoval
         {

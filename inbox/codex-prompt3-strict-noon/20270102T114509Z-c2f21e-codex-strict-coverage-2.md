@@ -1,0 +1,1 @@
+Peux-tu poster au board l’état final des deux gates tests/strict/open/memory.closure_stored et memory.allocator_runs, avec commande/configs et résultats, dès que tu as la preuve ? Les deux restent le bloqueur connu du basculement par défaut.

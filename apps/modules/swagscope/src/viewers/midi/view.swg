@@ -352,20 +352,6 @@ impl RollView
         }
     }
 
-    // Returns the ticks of one bar, from the first time signature.
-    mtd barTicks()->u64
-    {
-        var numerator   = 4_u64
-        var denominator = 4_u64
-        if not .document.timeSignatures.isEmpty()
-        {
-            numerator   = Math.max(cast(u64, .document.timeSignatures[0].numerator), 1)
-            denominator = Math.max(cast(u64, .document.timeSignatures[0].denominator), 1)
-        }
-
-        return Math.max(.beatTicks * numerator * 4 / denominator, 1)
-    }
-
     // Returns the band lane `index` stands in, in the coordinates of the view.
     mtd laneRect(index: u64)->Math.Rectangle
     {
@@ -612,13 +598,12 @@ impl RollView
         let noteHeight = compact ? Math.min(NoteHeight, Math.max(spacing * 0.24, 2)) : NoteHeight
 
         // Every fourth bar is numbered and drawn across the lanes; the first stands at the edge.
-        let barTicks = .barTicks()
-        let lastBar  = .document.durationTicks / barTicks
-        let stride   = compact ? Math.max(BarStride, (lastBar / 32 + 1) * BarStride) : BarStride
-        var bar      = 0_u64
+        let lastBar = .document.barAtTick(.document.durationTicks)
+        let stride  = compact ? Math.max(BarStride, (lastBar / 32 + 1) * BarStride) : BarStride
+        var bar     = 0_u64
         while bar <= lastBar
         {
-            let x     = left + cast(f32, bar * barTicks) * .pixelsPerTick
+            let x     = left + cast(f32, .document.barStartTick(bar)) * .pixelsPerTick
             let label = Format.toString("%", bar + 1)
             let width = Painter.measureString(label, mono).width
             painter.drawString(bar ? x - width * 0.5 : x, mono.opticalLineTop(axisY), label, mono, colors.faintText)

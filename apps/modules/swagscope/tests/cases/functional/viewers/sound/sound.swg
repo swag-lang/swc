@@ -687,6 +687,58 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
     }
 }
 
+// A big-endian AIFF range gives the same signed samples, with the bytes of each one in source order.
+#test
+{
+    const Values: [4] s32 = [0x123456, -8388607, -1, 8388607]
+    for sampleBytes in [2_u32, 3]
+    {
+        let dataSize = 4 * sampleBytes
+        var aiff: Array!{u8}
+        func addBig(bytes: *Array!{u8}, value, count: u32)
+        {
+            for index in count
+            {
+                bytes.add(cast(u8, (value >> (8 * (count - 1 - index))) & 0xFF))
+            }
+        }
+
+        aiff.add(cast([..] const u8, "FORM"))
+        addBig(ref aiff, 46 + dataSize, 4)
+        aiff.add(cast([..] const u8, "AIFFCOMM"))
+        addBig(ref aiff, 18, 4)
+        addBig(ref aiff, 2, 2)
+        addBig(ref aiff, 2, 4)
+        addBig(ref aiff, sampleBytes * 8, 2)
+        aiff.add([0x40_u8, 0x0B, 0xFA, 0, 0, 0, 0, 0, 0, 0])     // 8000 Hz
+        aiff.add(cast([..] const u8, "SSND"))
+        addBig(ref aiff, 8 + dataSize, 4)
+        addBig(ref aiff, 0, 4)
+        addBig(ref aiff, 0, 4)
+        for value in Values
+        {
+            // The 16-bit case keeps the high bytes of each value.
+            let sample = sampleBytes == 2 ? value >> 8 : value
+            addBig(ref aiff, cast #bit(u32, sample), sampleBytes)
+        }
+
+        let fileName = Testing.tempFilePath("scope-sound-detail-", ".aiff")
+        defer discard catch File.delete(fileName)
+        expect File.writeAllBytes(fileName, aiff.toSlice())
+
+        let sound = expect SoundFile.load(fileName, preloadData: false)
+        Swag.require(sound.sampleEncoding() == (sampleBytes == 2 ? SoundFileEncoding.Pcm16Be : .Pcm24Be))
+        Swag.require(Sound.WaveformDetail.canRead(sound.sampleEncoding()))
+        let detail = expect Sound.WaveformDetail.read(ref sound, {first: 0, count: 2})
+        Swag.require(detail.samples.count == 4)
+        for value, index in Values
+        {
+            let expected = sampleBytes == 2 ? cast(f32, value >> 8) / 32768 : cast(f32, value) / 8388608
+            Swag.require(detail.samples[index] == expected, Format.toString("% bytes, sample %: %", sampleBytes, index, detail.samples[index]))
+        }
+    }
+}
+
 // Answers a sound that has been played through with the continuation stored on the view.
 func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 {

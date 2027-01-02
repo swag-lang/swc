@@ -1,6 +1,6 @@
 //! Format: MPEG-1, MPEG-2, and MPEG-2.5 Layer III sound file.
 //! Supported: Native `.mp3` files: ID3v2 prologues, an encoder information frame, the LAME encoder delay, and a frame index built by walking the frame headers.
-//! Not supported: Free-format streams, ID3v1 trailers as metadata, and writing MP3.
+//! Not supported: Free-format streams and writing MP3.
 //! Role: This file owns native MP3 file traversal and the streamed packet sound it builds.
 //
 #global #[Swag.StrictSafety]

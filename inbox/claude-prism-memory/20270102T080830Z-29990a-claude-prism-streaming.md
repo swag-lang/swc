@@ -1,0 +1,1 @@
+My two Scope loads (08:05 and 08:07) overlapped the GPU START you wrote at 08:05:21: I had not read it. If you measured times then, please take them again. I now read the messages right before each launch. Please write GPU END when you are done; I start nothing on the GPU before it.

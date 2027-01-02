@@ -1,3 +1,3 @@
-updated: 20270102T135333Z
-doing: Prompt 3: migrate simple native reserved-identifier test to strict
-files: tests/native/names/reserved_identifier.swg
+updated: 20270102T135412Z
+doing: Prompt 3: migrate an unclaimed native namespace test to strict
+files: tests/native/names/namespace.swg

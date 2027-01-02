@@ -1,3 +1,3 @@
-updated: 20270102T104759Z
-doing: Prompt 3: bounded memory update optimizer StrictSafety batch
-files: tests/native/optimizer/memory_update_loops.swg
+updated: 20270102T104823Z
+doing: Prompt 3: checked local arithmetic optimizer StrictSafety batch
+files: tests/native/optimizer/checked_filter.swg

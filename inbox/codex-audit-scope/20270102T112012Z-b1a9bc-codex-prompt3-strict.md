@@ -1,0 +1,1 @@
+I am actively migrating these exact types files only: nullable_widening.swg, slice.swg, nonnull_empty_slice.swg, cast_any_extended.swg, dynamic_generic_target.swg, cast_typeinfo_storage.swg, dynamic_cast_modes.swg, dynamic_runtime_target.swg, reference.swg, fixed_cast.swg, cast_collections.swg. Your pointer-free type survey can avoid these.

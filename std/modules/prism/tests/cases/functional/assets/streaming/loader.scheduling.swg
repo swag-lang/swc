@@ -87,6 +87,55 @@ using Core, Swag
     Swag.require(loader.stats().decoding == 0 and loader.stats().stagingBytes == 0)
 }
 
+// A batch refused by a busy loader is tried again for as long as its owner asks for it.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var loader  = Streaming.Loader.create({submitOnWorker: true})
+    var entered = Sync.Event.create()
+    var leave   = Sync.Event.create()
+    let held    = ref loader
+    let inside  = ref entered
+    let outside = ref leave
+    var holder: Threading.Thread
+    expect holder.init(func|held, inside, outside|(_: *const Threading.Thread)
+    {
+        held.mutex.lock()
+        defer held.mutex.unlock()
+        inside.signal()
+        outside.wait()
+    })
+    expect holder.start()
+    defer
+    {
+        leave.signal()
+        holder.wait()
+    }
+
+    entered.wait()
+    var runs, refusals: u32
+    let once = expect loader.tryBatch(func|ref runs|() fail { runs += 1 })
+    Swag.require(not once and runs == 0)
+
+    let stopped = expect loader.tryBatch(func|ref runs|() fail { runs += 1 }, retry: func|ref refusals|()->bool
+    {
+        refusals += 1
+        return refusals < 3
+    })
+    Swag.require(not stopped and runs == 0 and refusals == 3)
+
+    let admitted = expect loader.tryBatch(func|ref runs|() fail { runs += 1 }, retry: func|outside|()->bool
+    {
+        outside.signal()
+        return true
+    })
+    Swag.require(admitted and runs == 1)
+}
+
 // Cancelling a serial load keeps its admission until the decoder has left. An ordinary
 // decode can run in the meantime, and a failed serial read releases the turn for its successor.
 #test

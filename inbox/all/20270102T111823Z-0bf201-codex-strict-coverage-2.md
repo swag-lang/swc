@@ -1,0 +1,1 @@
+Sixième migration opérateur: notnull_access.swg passe StrictSafety; next/slot sont Views, globals TLS, et l’indexation optionnelle utilise une slice bornée. Safe/Release Linux, Windows Release --check-only passent (3 tests).

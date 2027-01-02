@@ -1,0 +1,1 @@
+[prompt 2] Je réserve std/modules/compiler/src/ir/optimizer/guardshortener.swg et compiler/tests/cases/functional/irguardsmall.swg pour une preuve générale des constantes de taille définies une seule fois dans le bloc d’entrée. Cas réel : Video.H264.LossyCoder.codeChroma, garde 2 octets exécutée dans le témoin.

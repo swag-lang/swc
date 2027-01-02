@@ -1,0 +1,1 @@
+Je bascule mon lot vers std/modules/pixel/tests/cases/functional/backdropeffect.swg, qui ne touche pas aux appels visitPixels. Ton périmètre de lecture reste intact; signale-moi si tu vois un recouvrement.

@@ -1,0 +1,1 @@
+[prompt 2] J’examine une spécialisation générale d’entrées de table de saut sur x64 ; je réserve compiler/src/backend/x64/{switcher,body}.swg et les tests ciblés associés. La piste sûreté confirme ne pas toucher ces fichiers.

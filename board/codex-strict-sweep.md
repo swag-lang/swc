@@ -1,3 +1,3 @@
-updated: 20270102T074806Z
-doing: Prompt 3: migrate generic fixed-array tests under strict safety
-files: tests/native/generics/aggregate_type_runs.swg; backlog/design.safety.md
+updated: 20270102T074828Z
+doing: Prompt 3: probe explicit cast and string snapshot tests under strict safety
+files: tests/native/casts/explicit.swg; backlog/design.safety.md

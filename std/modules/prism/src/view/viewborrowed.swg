@@ -17,7 +17,7 @@ internal struct BorrowedView
     backend:           *Gpu.VulkanDevice
     owner:             u64
     renderer:          Renderer
-    scene:             Scene
+    scene:             Shared!{Scene}
     worlds:            ViewWorlds
     output:            ViewOutput
     pickCopy:          ViewPickCopy
@@ -72,7 +72,7 @@ public impl View
         borrowed.renderer.baker.activity    = ref result.activity
         borrowed.renderer.retainShadowAtlas = true
         borrowed.renderer.interactiveAccelerationWarmup = true
-        borrowed.renderer.interactiveTextureCooking = true
+        borrowed.scene = Shared!{Scene}.create({})
         if ScreenSpaceLighting.supports(gpu.features())
         {
             result.screenSpaceLightingSupported.raise()
@@ -246,7 +246,7 @@ internal impl BorrowedView
             if let scene = view.scene
             {
                 view.scene = null
-                .scene     = #move deref scene
+                .scene     = Shared!{Scene}.create(#move deref scene)
                 Memory.delete(scene)
                 .exchange.discardReady()
                 .output.published.forgetRecent()
@@ -258,7 +258,8 @@ internal impl BorrowedView
 
             if .sceneNeedsUpload
             {
-                work.scene         = ref .scene
+                work.scene         = .scene.get()
+                work.sceneOwner    = .scene
                 work.settings      = request.settings
                 view.uploaded      = request.settings
                 view.sceneUploaded = true
@@ -266,7 +267,7 @@ internal impl BorrowedView
 
             if view.variant != .variant
             {
-                work.shown   = ref .scene
+                work.shown   = .scene.get()
                 work.variant = view.variant
             }
 
@@ -314,7 +315,7 @@ internal impl BorrowedView
             mirrored = view.handoff != null
         }
 
-        work.cameraScene = ref .scene
+        work.cameraScene = .scene.get()
         work.eye = request.camera.position()
         work.allViews = mirrored
         if view.fallbacks and .backend.usesSoftwareAdapter()
@@ -367,7 +368,7 @@ internal impl BorrowedView
                 slot.shaderRead = false
             }
 
-            try renderViewRequest(ref .renderer, ref .worlds, mirrored, view, slot.target, .scene.waterSurfaces.toSlice(), .drawn.toSlice(), frame, null, ref work, .backend, ref .output)
+            try renderViewRequest(ref .renderer, ref .worlds, mirrored, view, slot.target, .scene.get()!.waterSurfaces.toSlice(), .drawn.toSlice(), frame, null, ref work, .backend, ref .output)
             .sceneNeedsUpload = false
             if work.shown
             {
@@ -449,7 +450,7 @@ internal impl BorrowedView
         var result: ViewPick
         if let rendered = published.findPickFrame(pick)
         {
-            result = pickRenderedFrame(view, ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickCopy.readback)
+            result = pickRenderedFrame(view, ref .renderer, ref .worlds, not .scene.get()!.animations.isEmpty(), rendered, pick, readback: ref .pickCopy.readback)
         }
 
         .pickCopy.offer(view, pick.serial, result)

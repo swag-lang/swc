@@ -7,6 +7,141 @@ impl Renderer
     mtd testStreamingOverlap()->bool => .streamingAllowsOverlap(ref .settings)
 }
 
+// Moving a scene keeps its source without a snapshot, even when no cook
+// workspace fits yet. Restoring memory lets the cook finish later.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].alphaCutoff = 0.75
+    var renderer = expect Renderer.create(gpu)
+    renderer.assetDecodeBudget = 1
+    expect renderer.uploadOwned(#move scene)
+    let streams = unwrap renderer.imageStreaming
+    Swag.require(streams.images[0].stage == .WaitingCook)
+    discard expect renderer.serviceStreaming()
+    Swag.require(streams.images[0].stage == .WaitingCook and streams.images[0].pendingMask != null)
+    Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]))
+    streams.decodeBudget = Cook.DefaultMemoryBudget
+    Threading.waitUntil("the owned mask resumes after memory returns", func|renderer = ref renderer, streams|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return streams.images[0].stage == .Idle
+    })
+    Swag.require(not renderer.isImagePlaceholder(renderer.colorEntries[0]))
+}
+
+// Dedicated texture lanes can execute independent decodes at the same time.
+#test
+{
+    let workers = ImageStreaming.decodeWorkerCount()
+    if Swag.jit() or workers < 2
+    {
+        return
+    }
+
+    var firstEntered = Sync.Event.create()
+    var secondEntered = Sync.Event.create()
+    var firstLeave = Sync.Event.create()
+    var secondLeave = Sync.Event.create()
+    var loader = Streaming.Loader.create({submitOnWorker: true}, "Texture concurrency", decodeWorkers: workers)
+    defer
+    {
+        firstLeave.signal()
+        secondLeave.signal()
+    }
+
+    let first = loader.request({decode: func|ref firstEntered, ref firstLeave|(_: *Streaming.DecodeContext)
+    {
+        firstEntered.signal()
+        firstLeave.wait()
+    }})
+    Swag.require(expect firstEntered.waitFor(30_s))
+    let second = loader.request({decode: func|ref secondEntered, ref secondLeave|(_: *Streaming.DecodeContext)
+    {
+        secondEntered.signal()
+        secondLeave.wait()
+    }})
+    Swag.require(expect secondEntered.waitFor(30_s))
+    firstLeave.signal()
+    secondLeave.signal()
+    loader.waitFor(first)
+    loader.waitFor(second)
+    loader.release(first)
+    loader.release(second)
+}
+
+// Every cook that fits is admitted in one pass, rather than serializing the
+// batch when the machine has enough workspace.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(2, {})
+    let image = maskMipChart()
+    for index in 2
+    {
+        scene.images.add(image)
+        scene.materials[index].alphaMode = .Mask
+        scene.materials[index].alphaCutoff = 0.75
+    }
+
+    let owner = Shared!{Scene}.create(#move scene)
+    var renderer = expect Renderer.create(gpu)
+    let pixels = cast(u64, image.width) * cast(u64, image.height)
+    renderer.assetDecodeBudget = Cook.addWorkingBytes(0, pixels, 64)
+    expect renderer.uploadScene(unwrap owner.get(), sharedScene: owner)
+    let streams = unwrap renderer.imageStreaming
+    streams.readDeliveries()
+    Swag.require(streams.images[0].stage == .Whole and streams.images[1].stage == .Whole)
+    Swag.require(streams.images[0].whole.isValid() and streams.images[1].whole.isValid())
+    Threading.waitUntil("the parallel masks finish", func|renderer = ref renderer, streams|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return streams.images[0].stage == .Idle and streams.images[1].stage == .Idle
+    })
+}
+
+// Memory pressure queues the second cook instead of cooking it on the caller.
+// Once the first delivery releases its workspace, the second makes progress.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(2, {})
+    let image = maskMipChart()
+    for index in 2
+    {
+        scene.images.add(image)
+        scene.materials[index].alphaMode = .Mask
+        scene.materials[index].alphaCutoff = 0.75
+    }
+
+    var owner = Shared!{Scene}.create(#move scene)
+    var renderer = expect Renderer.create(gpu)
+    let pixels = cast(u64, image.width) * cast(u64, image.height)
+    renderer.assetDecodeBudget = Cook.addWorkingBytes(0, pixels, 32)
+    expect renderer.uploadScene(unwrap owner.get(), sharedScene: owner)
+    let streams = unwrap renderer.imageStreaming
+    Swag.require(streams.images[0].stage == .WaitingCook and streams.images[1].stage == .WaitingCook)
+    Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]) and renderer.isImagePlaceholder(renderer.colorEntries[1]))
+    owner = {}
+
+    streams.readDeliveries()
+    Swag.require(streams.images[0].stage == .Whole and streams.images[1].stage == .WaitingCook)
+    Swag.require(streams.images[1].pendingMask != null)
+    Threading.waitUntil("the queued masks finish", func|renderer = ref renderer, streams|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return streams.images[0].stage == .Idle and streams.images[1].stage == .Idle
+    })
+    Swag.require(streams.active.items.isEmpty())
+    Swag.require(not renderer.isImagePlaceholder(renderer.colorEntries[0]) and not renderer.isImagePlaceholder(renderer.colorEntries[1]))
+}
+
 // A failed decoded cook cannot leave a permanent active stream behind.
 #test
 {
@@ -17,7 +152,6 @@ impl Renderer
     defer executor.close()
     var renderer = expect Renderer.create(gpu)
     renderer.deviceThread = ref executor
-    renderer.interactiveTextureCooking = true
     defer renderer.deviceThread = null
     var scene = texturedSquares(1, {})
     scene.images.add(maskMipChart())
@@ -25,7 +159,8 @@ impl Renderer
     scene.materials[0].alphaCutoff = 0.75
     expect renderer.upload(ref scene)
     let images = unwrap renderer.imageStreaming
-    images.loader.release(images.images[0].whole)
+    images.stop(ref images.images[0])
+    images.images[0].stage = .Whole
     images.images[0].whole = images.loader.request({decode: func||(_: *Streaming.DecodeContext) fail
     {
         fail Errors.InvalidFormatError{"injected mask cook failure"}
@@ -39,7 +174,7 @@ impl Renderer
     Swag.require(images.active.items.isEmpty() and images.imageCount == 0)
 }
 
-// Standalone upload still returns the complete authored mask chain.
+// Standalone upload also defers a mask cook.
 #test
 {
     var device: RecordingDevice
@@ -50,9 +185,28 @@ impl Renderer
     scene.materials[0].alphaCutoff = 0.75
     var renderer = expect Renderer.create(gpu)
     expect renderer.upload(ref scene)
-    Swag.require(renderer.imageStreaming == null)
+    Swag.require(renderer.imageStreaming!.images[0].stage == .WaitingCook)
     Swag.require(renderer.colorTextures[0].isValid())
-    Swag.require(device.writes.count > 1)
+    Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]))
+}
+
+// A borrowed source that cannot be snapshotted fails atomically: it neither cooks
+// synchronously nor replaces the scene that was already drawable.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    expect renderer.upload(ref scene)
+    let previous = renderer.colorTextures[0]
+    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].alphaCutoff = 0.75
+    renderer.assetDecodeBudget = 1
+    requireError(try renderer.upload(ref scene), Cook.MemoryBudgetError)
+    Swag.require(renderer.colorTextures[0] == previous)
+    Swag.require(renderer.imageStreaming == null)
 }
 
 // A borrowed view owns no device executor, but still publishes the mask later.
@@ -65,10 +219,10 @@ impl Renderer
     scene.materials[0].alphaMode = .Mask
     scene.materials[0].alphaCutoff = 0.75
     var renderer = expect Renderer.create(gpu)
-    renderer.interactiveTextureCooking = true
     Swag.require(renderer.deviceThread == null)
-    expect renderer.upload(ref scene)
-    Swag.require(renderer.imageStreaming!.images[0].stage == .Whole)
+    let owner = Shared!{Scene}.create(#move scene)
+    expect renderer.uploadScene(unwrap owner.get(), sharedScene: owner)
+    Swag.require(renderer.imageStreaming!.images[0].stage == .WaitingCook)
     Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]))
     Threading.waitUntil("the borrowed view publishes the decoded mask", func|renderer = ref renderer|()->bool
     {
@@ -99,19 +253,20 @@ impl Renderer
     var renderer = expect Renderer.create(gpu)
     renderer.activity = ref activity
     renderer.deviceThread = ref executor
-    renderer.interactiveTextureCooking = true
     defer renderer.deviceThread = null
 
     expect renderer.upload(ref scene)
     Swag.require(renderer.imageStreaming != null)
-    Swag.require(renderer.imageStreaming.images[0].stage == .Whole)
+    Swag.require(renderer.imageStreaming.images[0].stage == .WaitingCook)
     Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]))
     renderer.setImagePriority(0, 0)
     renderer.setImageStreamingActive(0, false)
-    Swag.require(renderer.imageStreaming.images[0].stage == .Whole)
+    Swag.require(renderer.imageStreaming.images[0].stage == .WaitingCook)
     scene.images.clear()
 
     let streams: *ImageStreaming = renderer.imageStreaming
+    streams.readDeliveries()
+    Swag.require(streams.images[0].stage == .Whole)
     let request = streams.images[0].whole
     var delivered: Array!{Streaming.Request}
     Threading.waitUntil("the decoded mask cook is ready", func|streams, request, delivered = ref delivered|()->bool
@@ -159,19 +314,20 @@ impl Renderer
     defer executor.close()
     var renderer = expect Renderer.create(gpu)
     renderer.deviceThread = ref executor
-    renderer.interactiveTextureCooking = true
     defer renderer.deviceThread = null
 
     var scene = texturedSquares(1, {})
     scene.images.add(maskMipChart())
     scene.materials[0].alphaMode = .Mask
     scene.materials[0].alphaCutoff = 0.75
-    expect renderer.upload(ref scene)
-    let old = renderer.imageStreaming!.images[0].whole
+    var replacement = scene
+    replacement.materials[0].alphaMode = .Opaque
+    expect renderer.uploadOwned(#move scene)
+    renderer.imageStreaming!.readDeliveries()
+    let old = renderer.imageStreaming.images[0].whole
 
     // The second scene has no streamed images and must retain its authored texture.
-    scene.materials[0].alphaMode = .Opaque
-    expect renderer.upload(ref scene)
+    expect renderer.uploadOwned(#move replacement)
     let current = renderer.colorTextures[0]
     Threading.waitUntil("the cancelled mask cook retires", func|renderer = ref renderer|()->bool
     {
@@ -237,7 +393,6 @@ impl Renderer
     defer executor.close()
     var renderer = expect Renderer.create(gpu)
     renderer.deviceThread = ref executor
-    renderer.interactiveTextureCooking = true
     defer renderer.deviceThread = null
     expect renderer.upload(ref scene)
     Threading.waitUntil("the authored masks are published", func|renderer = ref renderer|()->bool

@@ -189,7 +189,6 @@ internal impl View
         renderer.firstPresentation = ref view.firstPresentation
         renderer.baker.activity    = activity
         renderer.interactiveAccelerationWarmup = true
-        renderer.interactiveTextureCooking = true
         if ScreenSpaceLighting.supports(device.features())
         {
             view.screenSpaceLightingSupported.raise()
@@ -209,7 +208,7 @@ internal impl View
 
         // The scene is kept for later updates; frames draw from the world extracted from it, or
         // from the one an attached hand-off carries.
-        var scene:         Scene
+        var scene = Shared!{Scene}.create({})
         var shownVariant = NoVariant
         var cookGeneration = 0_u64
         var worlds:        ViewWorlds
@@ -521,7 +520,7 @@ internal impl View
 
                 if let rendered = published.findPickFrame(pick) where canRead
                 {
-                    result = pickRenderedFrame(view, ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick, ref pickCopy.readback)
+                    result = pickRenderedFrame(view, ref renderer, ref worlds, not scene.get()!.animations.isEmpty(), rendered, pick, ref pickCopy.readback)
                 }
 
                 pickCopy.offer(view, pick.serial, result)
@@ -607,21 +606,22 @@ internal impl View
                     output.shaderBase = shaderCompiles(device).compiled
                 }
 
-                scene = #move deref newScene
+                scene = Shared!{Scene}.create(#move deref newScene)
                 Memory.delete(newScene)
-                work.scene    = ref scene
+                work.scene    = scene.get()
+                work.sceneOwner = scene
                 work.settings = uploadSettings
                 work.cookGeneration = cookGeneration
                 shownVariant  = NoVariant
             }
 
-            work.cameraScene = ref scene
+            work.cameraScene = scene.get()
             work.eye = request.camera.position()
             work.allViews = mirrored or not renderedViews.isEmpty()
             if variant != shownVariant
             {
                 shownVariant = variant
-                work.shown   = ref scene
+                work.shown   = scene.get()
                 work.variant = variant
             }
 
@@ -713,7 +713,7 @@ internal impl View
                             target: target,
                             settings: request.settings,
                             background: request.background,
-                            waterBodies: scene.waterSurfaces.toSlice(),
+                            waterBodies: scene.get()!.waterSurfaces.toSlice(),
                             waterTime: request.waterTime,
                             overlays: overlays.toSlice(),
                             simulationTick: frame.request.simulationTick,
@@ -728,7 +728,7 @@ internal impl View
                                           mirrored,
                                           view,
                                           target,
-                                          scene.waterSurfaces.toSlice(),
+                                          scene.get()!.waterSurfaces.toSlice(),
                                           drawn.toSlice(),
                                           frame,
                                           overlapped ? completed : null,

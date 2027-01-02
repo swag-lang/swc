@@ -192,6 +192,23 @@ internal impl ImageStreaming
                 }
 
             case .WaitingCook:
+                if let source = image.pendingMask
+                {
+                    let pixels = source.scene.hasValue() ? ref source.scene.get()!.images[source.index] : ref source.image
+                    let count = cast(u64, pixels.width) * cast(u64, pixels.height)
+                    let bytes = Cook.addWorkingBytes(0, count, 32)
+                    let memory = Cook.reserveProcessCookMemory(bytes, .decodeBudget, .Textures)
+                    if memory.hasValue()
+                    {
+                        .queueDecodedMask(image, source, memory)
+                    }
+                    else
+                    {
+                        Cook.waitForCookMemory(.Textures)
+                    }
+                    continue
+                }
+
                 if image.retryBytes and image.priority > 0 and image.demand != UnseenDemand and .cache
                 {
                     .cookRetries.add((cast(u64, ~orderedBits(.headPriority(image))) << 32) | index)

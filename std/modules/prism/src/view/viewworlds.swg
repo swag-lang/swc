@@ -9,6 +9,7 @@ using Core, Core.Math
 internal struct ViewSceneWork
 {
     scene:       maybe *const Scene     // The scene to extract and upload, or null.
+    sceneOwner:  Shared!{Scene}         // Keeps the pixels available to deferred cooks.
     cameraScene: maybe *const Scene
     eye: Vector3
     allViews: bool
@@ -99,7 +100,7 @@ internal impl ViewSceneWork
             let uploading = renderer.profiler().beginJob("upload")
             renderer.settings = .settings
             renderer.cookGeneration = .cookGeneration
-            catch renderer.uploadScene(scene, profileParent: uploading) as error
+            catch renderer.uploadScene(scene, profileParent: uploading, sharedScene: .sceneOwner) as error
             {
                 result = Format.toString("cannot upload the scene: %", Errors.message(error))
             }

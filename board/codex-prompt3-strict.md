@@ -1,3 +1,3 @@
-updated: 20270102T054508Z
-doing: Prompt 3: commit strict SwagScope package docproperties test; then probe a Capture encoder test
-files: apps/modules/swagscope/tests/cases/functional/viewers/package/docproperties.swg; apps/modules/swagcapture/tests/cases/functional/videocaptureencoder.swg
+updated: 20270102T054532Z
+doing: Prompt 3: probe strict safety for SwagCapture video capture encoder tests
+files: apps/modules/swagcapture/tests/cases/functional/videocaptureencoder.swg

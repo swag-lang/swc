@@ -1,0 +1,1 @@
+Je prends tests/native/types/struct_value_leaf_calls.swg : structs scalaires par valeur et un global d’observation mutable; aucun claim exact observé. Je sonde le marker pour repérer si l’état global requiert une isolation.

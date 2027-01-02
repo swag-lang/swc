@@ -7,6 +7,66 @@ impl Renderer
     mtd testStreamingOverlap()->bool => .streamingAllowsOverlap(ref .settings)
 }
 
+// Disabling cooking keeps the source image as level zero and reports no cook,
+// while its pixel conversion still happens away from upload.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    let expected = scene.images[0].flipped()
+    var activity: ViewActivityLog
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.activity = ref activity
+    expect renderer.upload(ref scene)
+    let streams = unwrap renderer.imageStreaming
+    Swag.require(streams.images[0].stage == .WaitingCook and renderer.isImagePlaceholder(renderer.colorEntries[0]))
+    let workspace = Cook.addWorkingBytes(0, cast(u64, expected.width) * cast(u64, expected.height), 32)
+    Threading.waitUntil("the uncooked image workspace is available", func|workspace|()->bool
+                        => Cook.availableCookMemory(Cook.DefaultMemoryBudget, .Textures) >= workspace)
+    streams.readDeliveries()
+    let request = streams.images[0].whole
+    var delivered: Array!{Streaming.Request}
+    Threading.waitUntil("the uncooked image is ready", func|streams, request, delivered = ref delivered|()->bool
+    {
+        streams.loader.pump(delivered)
+        return streams.loader.state(request) == .Ready
+    })
+    let bytes = streams.loader.data(request)
+    let head = readLevelsHeader(bytes)
+    Swag.require(head.levels == 0 and bytes[#sizeof(StreamedLevels) until] == expected.pixels.toSlice())
+    Swag.require(activity.cooks[cast(u32, ViewCook.Textures)].queued == 0)
+    Swag.require(activity.cooks[cast(u32, ViewCook.Textures)].cooked == 0)
+    Threading.waitUntil("the uncooked image is published", func|renderer = ref renderer, streams|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return streams.images[0].stage == .Idle
+    })
+    Swag.require(not renderer.isImagePlaceholder(renderer.colorEntries[0]))
+}
+
+// Borrowed ordinary images are snapshotted and cooked after upload returns;
+// clearing the caller's scene cannot invalidate the queued source.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    var renderer = expect Renderer.create(gpu)
+    expect renderer.upload(ref scene)
+    let streams = unwrap renderer.imageStreaming
+    Swag.require(streams.images[0].stage == .WaitingCook and renderer.isImagePlaceholder(renderer.colorEntries[0]))
+    scene.images.clear()
+    Threading.waitUntil("the borrowed color image is published", func|renderer = ref renderer, streams|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return streams.images[0].stage == .Idle
+    })
+    Swag.require(not renderer.isImagePlaceholder(renderer.colorEntries[0]))
+}
+
 // An owned ordinary color image also arrives asynchronously, with the same
 // linear-light mip chain as the texture cooker.
 #test
@@ -312,13 +372,20 @@ impl Renderer
     var scene = texturedSquares(1, {})
     scene.images.add(maskMipChart())
     expect renderer.upload(ref scene)
+    Threading.waitUntil("the original image is published", func|renderer = ref renderer|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return renderer.isStreamingSettled()
+    })
     let previous = renderer.colorTextures[0]
+    let previousStreaming = renderer.imageStreaming
     scene.materials[0].alphaMode = .Mask
     scene.materials[0].alphaCutoff = 0.75
     renderer.assetDecodeBudget = 1
-    requireError(try renderer.upload(ref scene), Cook.MemoryBudgetError)
+    requireError(try renderer.upload(ref scene), Cook.MemoryBudgetError,
+                 message: "the decoded image snapshot exceeds the available cook memory")
     Swag.require(renderer.colorTextures[0] == previous)
-    Swag.require(renderer.imageStreaming == null)
+    Swag.require(renderer.imageStreaming == previousStreaming)
 }
 
 // A borrowed view owns no device executor, but still publishes the mask later.

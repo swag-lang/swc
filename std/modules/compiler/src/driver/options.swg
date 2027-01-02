@@ -136,6 +136,7 @@ struct Options
         cacheDays:       u32                             // Only remove from there what has not been used for this number of days, or everything when zero
         isRebuild:       bool                            // Compile everything again, whatever `cacheDirectory` holds
         earlyStartSize:  u64              = 4000         // Functions from which a script runs before all of them are compiled
+        earlyStartOnDemand: bool                          // Compiles the rest only once the program waits for it or ends, for tests
         project:         ProjectKind                     // What `new` writes
         projectName:     String                          // Path of the script or name of the module that `new` writes
         editsFile:       String                          // Saved output of the compiler, whose `edit` records `fix` applies

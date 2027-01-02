@@ -112,11 +112,11 @@ func countUnused(work: *const DriverWorkspace)->u64
 // A script that waits once tells about every function that it lacked, and not only about the first one.
 #test
 {
-    const Pairs     = 8
-    const StepCount = 2000     // Enough for the second part to come after the first call
+    const StepCount = 2
     const All       = "if Lib.g_Total == 1 { Lib.all() }\n"
     var work: DriverWorkspace
     prepare(ref work)
+    work.options.earlyStartOnDemand = true     // The second part comes only once the script waits for it
     var library = String.from(Library)
     var all     = String.from("func all()\n{\n")
     for i in StepCount
@@ -131,19 +131,12 @@ func countUnused(work: *const DriverWorkspace)->u64
     work.add("modules/lib/src/lib.swg", library)
     requireScript(ref work, "a.swgs", String.join(All, "Swag.print(Lib.twice(1), \"\\n\")"), "2\nexit 0\n")
 
-    // The second part can still be there before the program calls it, which then tells nothing.
-    var best: u64
-    for i in Pairs where best < 2
-    {
-        let before = countUnused(ref work)
-        requireScript(ref work,
-                      Format.toString("b%.swgs", i),
-                      Format.toString("%discard Lib.step%(1)\nSwag.print(Lib.step%(0) != 0, \"\\n\")", All, i * 2, i * 2 + 1),
-                      "true\nexit 0\n")
-        best = Math.max(best, before - countUnused(ref work))
-    }
-
-    Swag.require(best >= 2)
+    let before = countUnused(ref work)
+    requireScript(ref work,
+                  "b.swgs",
+                  Format.toString("%discard Lib.step1(1)\nSwag.print(Lib.step0(0) != 0, \"\\n\")", All),
+                  "true\nexit 0\n")
+    Swag.require(before - countUnused(ref work) >= 2)
 }
 
 // The program finds what only the second part describes. Its variables end with the program, even those that

@@ -1,3 +1,3 @@
-updated: 20270102T055402Z
-doing: Prompt 3: poursuivre strict migration des scripts d'outils et lever les blocages #main
-files: tools/std/gui/rasterize-theme.swg; tools/apps/swagcapture/rasterize-icons.swg; backlog/design.safety.md .034/.037
+updated: 20270102T055802Z
+doing: Prompt 3: confirmer l’inférence de clauses sur main et préparer le test strict des rasterizers
+files: std/modules/compiler/src/semantic/strict/signature.swg,std/modules/compiler/tests/cases/functional/driver.strictbodies.swg,tools/std/gui/rasterize-theme.swgs,tools/apps/swagcapture/rasterize-icons.swgs

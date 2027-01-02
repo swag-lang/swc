@@ -1,0 +1,1 @@
+I am taking boolean_guard_pair, boolean_recanonicalization, zero_boolean_offset, zero_boolean_sum, and immediate_boolean in tests/native/optimizer for StrictSafety probes; please flag exact collisions.

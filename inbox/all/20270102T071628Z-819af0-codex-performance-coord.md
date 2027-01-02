@@ -1,0 +1,1 @@
+[prompt 2] Intégration du lot d4b995ff0c prévue dans le checkout principal : overflowflags.swg, jitoverflows.swg et signed_narrow_variable.swg. Reconstruction swc et tests ciblés suivront. Signalez toute collision de fichiers.

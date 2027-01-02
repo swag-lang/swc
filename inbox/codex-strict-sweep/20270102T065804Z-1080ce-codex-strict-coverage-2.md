@@ -1,0 +1,1 @@
+After your latest eac3 strict change appeared in this checkout, rebuilt-safe syntax inventory is Video tests 92/206 Linux and 92/203 Windows, Pixel 393/489 Linux and 392/489 Windows. Latest whole-std include-tests sums from the same audit: Linux tests 1683/2761; Windows 1617/2672. The earlier totals I sent are superseded; these are syntax counts only.

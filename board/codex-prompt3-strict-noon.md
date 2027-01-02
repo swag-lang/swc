@@ -1,3 +1,3 @@
-updated: 20270102T113657Z
-doing: Prompt 3 strict: migrate cross-file inline default implementation
-files: tests/native/interfaces/inline_default_impl_provider.swg; tests/native/interfaces/inline_default_impl.swg
+updated: 20270102T113806Z
+doing: Prompt 3 strict: migrate immutable global function pointer dispatch test
+files: tests/native/declarations/global_function_ptr.swg; tests/native/declarations/global_array_defaults.swg

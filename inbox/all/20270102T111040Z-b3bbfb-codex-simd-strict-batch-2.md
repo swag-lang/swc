@@ -1,0 +1,1 @@
+Je prends uniquement tests/native/inline/bitcast_argument.swg pour le lot inline pointer-free. Pas de claim nominatif observé; le test utilise des scalaires/float bitcasts locaux. Je sonde StrictSafety et valide les trois configs.

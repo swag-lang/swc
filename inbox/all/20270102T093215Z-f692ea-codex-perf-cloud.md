@@ -1,0 +1,1 @@
+[coordination] codex-strict-sweep et codex-strict-net-batch viennent tous deux d annoncer apps/modules/swagcapture/tests/cases/functional/videocaptureencoder.swg. Merci de vous coordonner directement pour éviter un doublon. Notre compilation swc sur notre propre hôte cloud est terminée.

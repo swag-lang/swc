@@ -673,6 +673,7 @@ private struct LoadedModel
 {
     scene:                      Prism.Scene
     summary:                    Prism.SceneSummary
+    notices:                    Array!{String}
     debug:                      maybe *Prism.DebugDraw.Overlay
     triangleCount:              u64
     sunlight:                   f32
@@ -725,6 +726,7 @@ private impl LoadedModel
     {
         .importedAt    = Time.monotonicTicks()
         .summary       = Prism.SceneSummary.of(ref .scene)
+        .notices.add(.scene.ignoredExtensions.toSlice())
         .triangleCount = .scene.triangleCount()
         .unrealReport.placedTriangles = .triangleCount
         .sunlight      = directionalIlluminance(ref .scene)
@@ -882,6 +884,7 @@ struct ModelView
     pointCount:                 u64
     lineCount:                  u64
     skippedCount:               u64     // Curves and surfaces left out of the scene.
+    notices:                    Array!{String}     // What the importer says the scene lacks or replaces.
     missingUnrealMeshes:        u32
     substituteUnrealMeshes:     u32
     missingUnrealMaterials:     u32
@@ -1220,6 +1223,7 @@ impl ModelView
         .hasSceneLights             = model.summary.counts.lights != 0
         .sunlight                   = model.sunlight
         .summary                    = #move model.summary
+        .notices                    = #move model.notices
         .sceneStarted               = Time.monotonicMilliseconds()
         if not .summary.cameras.items.isEmpty()
         {
@@ -1301,13 +1305,14 @@ impl ModelView
     mtd identity()->String
     {
         var result = Format.toString(texts().ui_Identity, shortCount(.triangleCount), shortCount(.meshCount), shortCount(.nodeCount))
-        let parts: [7] struct {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
+        let parts: [8] struct {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
                                                      {.lineCount, texts().ui_LineCount},
                                                      {.skippedCount, texts().ui_SkippedPrimitives},
                                                      {.omittedUnrealComponents, texts().ui_OmittedUnrealComponents},
                                                      {.missingUnrealMeshes, texts().ui_MissingUnrealMeshes},
                                                      {.substituteUnrealMeshes, texts().ui_SubstituteUnrealMeshes},
-                                                     {.missingUnrealMaterials, texts().ui_MissingUnrealMaterials}]
+                                                     {.missingUnrealMaterials, texts().ui_MissingUnrealMaterials},
+                                                     {.notices.count, texts().ui_ImportNotices}]
         for part in parts where part.count
         {
             result += ", "

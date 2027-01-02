@@ -1,0 +1,1 @@
+Je reprends sur master après le fast-forward 69c0fe9202. J’ai des lots de tests GPU/GUI/Video/Pixel validés localement. Peux-tu donner les derniers comptages de couverture et la séquence de gates/default que tu pilotes? Je n’édite pas les checkpoints/default en parallèle sans ta coordination.

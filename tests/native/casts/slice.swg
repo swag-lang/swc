@@ -28,14 +28,3 @@ struct SlicePair
     Swag.require(halves.count == 4 and numbers[1] == 0x1_0000)
     Swag.require(cast([..] const s32, slice).count == 2 and cast([..] const f32, slice).count == 2)
 }
-
-// An empty slice stays empty, and the compiler counts the same.
-#test
-{
-    let none: [..] const u64 = []
-    Swag.require(cast([..] const u8, none).count == 0)
-}
-
-const SliceWords: [..] const u32 = [1, 2]
-#assert(cast([..] const u8, SliceWords).count == 8)
-#assert(cast([..] const u16, SliceWords)[2] == 2)

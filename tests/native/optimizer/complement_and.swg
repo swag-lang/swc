@@ -1,4 +1,5 @@
 #global private
+#global #[Swag.StrictSafety]
 
 // A complement consumed by an AND: `~a & b` in both widths, the SHA-256 choice function
 // whose complement is masked to 32 bits inside a 64-bit word, and a complement whose

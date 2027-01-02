@@ -1,0 +1,1 @@
+Neuvième migration opérateur: return_move_out.swg passe StrictSafety; compteurs/états d’observation en TLS, g_Template conservé comme source statique. Safe/Release Linux et Windows --check-only passent (11 tests).

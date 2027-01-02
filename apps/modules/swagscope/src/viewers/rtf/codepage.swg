@@ -61,7 +61,7 @@ private const Windows1253: [128] rune = [
     0x03C8, 0x03C9, 0x03CA, 0x03CB, 0x03CC, 0x03CD, 0x03CE, 0xFFFD]
 
 // Little-endian UTF-16 units of the other pages, zero where a page leaves a byte unassigned: the upper half of each page
-// of `SingleBytePages`, the 256 characters of the Symbol and Wingdings fonts, then one table per page of
+// of `SingleBytePages`, then one table per page of
 // `DoubleBytePages` with a unit for each lead byte from 0x81 to 0xFE and each trail byte from 0x40 to 0xFE.
 private const PackedPages = #include("../../../datas/codepages.bin")
 
@@ -71,8 +71,7 @@ private const SingleBytePages: [?] u32 = [437, 850, 852, 855, 857, 860, 861, 863
 // Shift JIS, GBK, Unified Hangul and Big5, as Windows extends them.
 private const DoubleBytePages: [?] u32 = [932, 936, 949, 950]
 
-private const SymbolUnits     = SingleBytePages.count * 128
-private const DoubleByteUnits = SymbolUnits + 512
+private const DoubleByteUnits = SingleBytePages.count * 128
 private const LeadBytes       = 0xFF - 0x81
 private const TrailBytes      = 0xFF - 0x40
 
@@ -97,7 +96,7 @@ private func pageIndex(pages: [..] const u32, page: u32)->u64
 }
 
 // The character that a symbol font draws for `code`, or zero.
-func symbolRune(code: u32, wingdings: bool)->rune => code < 256 ? packedRune(SymbolUnits + (wingdings ? 256 : 0) + code) : 0
+func symbolRune(code: u32, wingdings: bool)->rune => Package.symbolFontGlyph(code, wingdings)
 
 // Turns the bytes of one or more RTF runs into text. A double-byte character can be split between runs, which is how
 // writers escape it, so its first byte waits for the second.

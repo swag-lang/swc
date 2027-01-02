@@ -194,7 +194,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var shape  = Xlsx.readWorksheetShape(source, ref theme, [])
     Swag.require(shape.present and shape.horizontal == .Center and not shape.wrap and shape.line == 0)
     Swag.require(shape.gradient.stops.count == 2 and shape.gradient.angle == 90)
-    Swag.require(shape.gradient.stops[0].color.argb == Color.lighter(Color.fromArgb(0xFF204080), 0.5).argb)
+    Swag.require(shape.gradient.stops[0].color.argb == Package.drawingTintShade(Color.fromArgb(0xFF204080), 0.5, true).argb)
     Swag.require(shape.gradient.stops[1].color.argb == 0xFF204080)
     Swag.require(shape.palette[0] == 0xFFC52B46 and shape.palette[1] == 0xFF29729B)
     shape.text.compute()

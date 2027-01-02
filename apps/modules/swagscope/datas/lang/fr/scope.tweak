@@ -1101,6 +1101,7 @@ help_PdfCoverPage  Laisser la première page seule quand les pages sont affiché
 help_PdfRotateClockwise  Faire pivoter les pages d’un quart de tour vers la droite, sans modifier le fichier.
 help_PdfRotateCounterClockwise  Faire pivoter les pages d’un quart de tour vers la gauche, sans modifier le fichier.
 help_PdfPresentation  Afficher les pages en plein écran, une à la fois.
+help_SlideShow  Afficher les diapositives en plein écran, une à la fois.
 help_PdfZoomMenu  Ouvrir le menu des niveaux de zoom.
 help_PdfCopyText  Copier le texte sélectionné dans le presse-papiers.
 help_PdfSelectPage  Sélectionner tout le texte de la page courante.

@@ -178,6 +178,8 @@ struct Emitter
         regionSlots: Array!{Place}     // Their places outside the loop
 
         firstConstant: u32     // Place in the pool of the first constant of the functions
+        absMask32: s32 = -1    // Shared scalar absolute-value masks, or -1 before their first use
+        absMask64: s32 = -1
 
         isHalfStep: bool     // The step of a vector loop works on half registers
         isFewer:    bool     // That step rather works on half of the registers of each wide value
@@ -216,6 +218,8 @@ impl Emitter
     {
         .asm.clear()
         .pool.clear()
+        .absMask32 = -1
+        .absMask64 = -1
         .pool.add(0x8000_0000_u64)
         .pool.add(0_u64)
         .pool.add(0x8000_0000_0000_0000_u64)
@@ -383,6 +387,37 @@ impl Emitter
     mtd poolOffset(parts: [4] u64)->s32
         where ends .pool
     {
+        // These masks can be requested by many functions, beyond the recent entries searched below.
+        if parts[1] == 0 and parts[2] == 0 and parts[3] == 0
+        {
+            if parts[0] == 0x7FFF_FFFF
+            {
+                if .absMask32 < 0
+                {
+                    if .pool.count & 1
+                    {
+                        .pool.add(0)
+                    }
+                    .absMask32 = cast(s32, .pool.count * 8)
+                    .pool.add(parts)
+                }
+                return .absMask32
+            }
+            if parts[0] == 0x7FFF_FFFF_FFFF_FFFF
+            {
+                if .absMask64 < 0
+                {
+                    if .pool.count & 1
+                    {
+                        .pool.add(0)
+                    }
+                    .absMask64 = cast(s32, .pool.count * 8)
+                    .pool.add(parts)
+                }
+                return .absMask64
+            }
+        }
+
         var i = .pool.count
         while i > .firstConstant and i + 64 > .pool.count
         {
@@ -3838,6 +3873,23 @@ private impl Emitter
 
     mtd emitBitCast(inst: *const Inst)
     {
+        if inst.form == .FloatAbs
+        {
+            let scratch = .abi.floatScratch
+            let source  = .source(inst.a, scratch)
+            let target  = .floatTarget(inst.dst)
+            if source.reg == NoReg
+            {
+                .asm.movFloat(inst.type == .F64, scratch, source)
+            }
+
+            let input = source.reg == NoReg ? scratch : source.reg
+            let mask  = inst.type == .F32 ? 0x7FFF_FFFF_u64 : 0x7FFF_FFFF_FFFF_FFFF_u64
+            .asm.vex(false, .None, .Op0F, 0x54, target, input, memOperand(.poolVector([mask, 0, 0, 0])))
+            .storePlace(inst.dst, target)
+            return
+        }
+
         let from = isFloat(.typeOf(inst.a))
         let into = isFloat(inst.type)
         let wide = sizeLog2(inst.type) == 3

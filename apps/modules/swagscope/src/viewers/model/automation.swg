@@ -42,6 +42,11 @@ struct SceneCameraRequest
     camera: u32
 }
 
+private struct ImportNoticeReport
+{
+    notices: Array!{String}     // Extensions, features and files of the source that the scene lacks.
+}
+
 private struct SceneCameraChoice
 {
     camera:       u32
@@ -82,7 +87,7 @@ impl ModelView
         {
             try .prism.registerCommands(catalog, .commandTarget, label)
         }
-        try catalog.join(.commandTarget, label, [.selectCameraBinding(), .readCamerasBinding(), .replayAnimationBinding(), .profileReportBinding(), .openProfileTimelineBinding(), .profileTimelineBinding(), skyCommand(me, ModelCommands.LoadSky),
+        try catalog.join(.commandTarget, label, [.selectCameraBinding(), .readCamerasBinding(), .noticesBinding(), .replayAnimationBinding(), .profileReportBinding(), .openProfileTimelineBinding(), .profileTimelineBinding(), skyCommand(me, ModelCommands.LoadSky),
                                                  skyCommand(me, ModelCommands.ResetSky), skyCommand(me, ModelCommands.ForgetSkies)])
         try catalog.join(.commandTarget, label, [.captureImageBinding(), .captureFramesBinding()])
         if not .unrealReport.file.isEmpty()
@@ -106,6 +111,26 @@ impl ModelView
                     {
                         view.unrealReport.cookFailures = view.view!.cookFailures()
                         try receive(view.unrealReport)
+                    }
+                }}
+    }
+
+    private mtd noticesBinding()->Commands.Binding
+    {
+        return {spec: {name: ModelCommands.Notices, title: texts().cmd_ImportNotices,
+                       description: "List what the importer says the open scene lacks or replaces."},
+                invoke: func|view = me|(_, arguments, receive) fail
+                {
+                    if arguments.count
+                    {
+                        fail BadParameterError{"Reading the import notices takes no arguments"}
+                    }
+
+                    if receive
+                    {
+                        var report: ImportNoticeReport
+                        report.notices.add(view.notices.toSlice())
+                        try receive(report)
                     }
                 }}
     }

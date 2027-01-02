@@ -52,7 +52,7 @@ private func decodeProperty(source: string)->String fail
         at += 1
         if at == source.count
         {
-            // A continuation has no complete value on this physical line.
+            // An escape with nothing after it.
             fail Errors.UnsupportedFormatError{texts().ui_PropUnsupported}
         }
 
@@ -108,9 +108,43 @@ private func decodeProperty(source: string)->String fail
     return result
 }
 
+// The end of the natural line that starts at `from`, before its line terminator.
+private func lineEnd(bytes: [..] const u8, from: u64)->u64
+{
+    var end = from
+    while end < bytes.count and bytes[end] != '\n' and bytes[end] != '\r'
+    {
+        end += 1
+    }
+
+    return end
+}
+
+private func nextLine(bytes: [..] const u8, end: u64)->u64
+{
+    if end == bytes.count
+    {
+        return end
+    }
+
+    return end + (bytes[end] == '\r' and end + 1 < bytes.count and bytes[end + 1] == '\n' ? 2 : 1)
+}
+
+// A line continues onto the next one when it ends with an odd number of backslashes.
+private func continues(bytes: [..] const u8, start, end: u64)->bool
+{
+    var at = end
+    while at > start and bytes[at - 1] == '\\'
+    {
+        at -= 1
+    }
+
+    return (end - at) % 2 == 1
+}
+
 impl Document
 {
-    // The outline accepts a single physical UTF-8 line per record and unique
+    // The outline accepts UTF-8 records, possibly continued over several lines, with unique
     // decoded keys. Offsets always keep the author's escaped spelling.
     mtd readProperties() fail
         where ends .entries
@@ -121,29 +155,53 @@ impl Document
             fail Errors.UnsupportedFormatError{texts().ui_PropUnsupported}
         }
 
-        var keys: HashSet!{String}
+        var keys:   HashSet!{String}
+        var joined: Array!{u8}  // The logical line, without its continuations.
+        var origin: Array!{u64} // The source offset of each of its bytes.
         var from = 0_u64
         while from < .bytes.count
         {
-            var at  = from
-            var end = from
-            while end < .bytes.count and .bytes[end] != '\n' and .bytes[end] != '\r'
-            {
-                end += 1
-            }
-
-            from = end
-            if from < .bytes.count
-            {
-                from += .bytes[from] == '\r' and from + 1 < .bytes.count and .bytes[from + 1] == '\n' ? 2 : 1
-            }
-
-            while at < end and propertySpace(.bytes[at])
+            let bytes = .bytes.toSlice()
+            var at    = from
+            var end   = lineEnd(bytes, from)
+            from      = nextLine(bytes, end)
+            while at < end and propertySpace(bytes[at])
             {
                 at += 1
             }
 
-            if at == end or .bytes[at] == '#' or .bytes[at] == '!'
+            // A comment never continues.
+            if at == end or bytes[at] == '#' or bytes[at] == '!'
+            {
+                continue
+            }
+
+            joined.clear()
+            origin.clear()
+            for
+            {
+                let more = continues(bytes, at, end)
+                for index in at until end - (more ? 1 : 0)
+                {
+                    joined.add(bytes[index])
+                    origin.add(index)
+                }
+
+                if not more or from == bytes.count
+                {
+                    break
+                }
+
+                at   = from
+                end  = lineEnd(bytes, from)
+                from = nextLine(bytes, end)
+                while at < end and propertySpace(bytes[at])
+                {
+                    at += 1
+                }
+            }
+
+            if joined.isEmpty()
             {
                 continue
             }
@@ -153,52 +211,46 @@ impl Document
                 fail Errors.UnsupportedFormatError{texts().ui_PropRowLimit}
             }
 
-            for byte in .bytes[at until end] where (byte < ' ' and not propertySpace(byte)) or byte == 0x7F
+            for byte in joined where (byte < ' ' and not propertySpace(byte)) or byte == 0x7F
             {
                 fail Errors.UnsupportedFormatError{texts().ui_PropUnsupported}
             }
 
-            let nameStart = at
-            while at < end and not propertySeparator(.bytes[at])
+            let line  = cast(string, joined.toSlice())
+            var split = 0_u64
+            while split < line.count and not propertySeparator(cast(u8, line[split]))
             {
-                if .bytes[at] == '\\'
-                {
-                    if at + 1 == end
-                    {
-                        fail Errors.UnsupportedFormatError{texts().ui_PropUnsupported}
-                    }
-
-                    at += 1
-                }
-
-                at += 1
+                split += line[split] == '\\' ? 2 : 1
             }
 
-            let nameEnd = at
-            while at < end and propertySpace(.bytes[at])
+            let nameCount = split
+            while split < line.count and propertySpace(cast(u8, line[split]))
             {
-                at += 1
+                split += 1
             }
 
-            if at < end and (.bytes[at] == '=' or .bytes[at] == ':')
+            if split < line.count and (line[split] == '=' or line[split] == ':')
             {
-                at += 1
+                split += 1
             }
 
-            while at < end and propertySpace(.bytes[at])
+            while split < line.count and propertySpace(cast(u8, line[split]))
             {
-                at += 1
+                split += 1
             }
 
-            let name = try decodeProperty(.spelling(nameStart, nameEnd))
+            let name = try decodeProperty(line[until nameCount])
             if name.isEmpty() or keys.contains(name)
             {
                 fail Errors.UnsupportedFormatError{texts().ui_PropUnsupported}
             }
 
-            let value = try decodeProperty(.spelling(at, end))
+            let value      = try decodeProperty(line[split to])
+            let hasValue   = split < line.count
+            let valueStart = hasValue ? origin[split] : end
+            let valueEnd   = hasValue ? origin[line.count - 1] + 1 : end
             keys.add(name)
-            .entries.add({nameStart: nameStart, nameEnd: nameEnd, valueStart: at, valueEnd: end})
+            .entries.add({nameStart: origin[0], nameEnd: origin[nameCount - 1] + 1, valueStart: valueStart, valueEnd: valueEnd})
             .properties.add({name, value})
         }
     }

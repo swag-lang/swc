@@ -3,7 +3,7 @@
 
 using Core, Pixel, Gui
 
-// Offers a sequence of image pages for a comic-book ZIP file.
+// Offers a sequence of image pages for a comic-book archive, ZIP or RAR.
 func viewerPlugin()->Viewer.Plugin
 {
     with var result: #returntype
@@ -17,7 +17,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .thumbnail    = ref loadThumbnail
         .smokeFixture = "cbz/sample.cbz"
-        .addSelectors(".cbz")
+        .addSelectors(".cbz;.cbr")
     }
 
     return result
@@ -46,16 +46,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     }
 
     var image = try Image.decode(entry.path, bytes.toSlice(), {useDisplayColors: true})
-    image.orient(Exif.orientationOf(image.metadata.toSlice()))
-    let largest = Math.max(image.width, image.height)
-    if largest > maxSide
-    {
-        let scale = cast(f32, maxSide) / cast(f32, largest)
-        image.resize(Math.max(1, cast(s32, cast(f32, image.width) * scale)),
-                     Math.max(1, cast(s32, cast(f32, image.height) * scale)),
-                     .Bilinear)
-    }
-
+    reduceCover(ref image, maxSide)
     return image
 }
 
@@ -179,6 +170,15 @@ impl ComicInfo
 // The largest `ComicInfo.xml` read; the metadata of a book is a few kilobytes.
 const ComicInfoLimit = 256_u64 * 1024
 
+// Reports a member that holds macOS file attributes under an image name: the `__MACOSX` tree a
+// macOS ZIP carries, and any AppleDouble `._` file.
+func isMacMetadata(path: string)->bool
+{
+    return Utf8.startsWith(path, "__MACOSX/") or
+           Utf8.contains(path, "/__MACOSX/") or
+           Utf8.startsWith(Path.fileName(path), "._")
+}
+
 // The archive and its image entries in natural reading order, with what the book says of itself.
 struct Book
 {
@@ -190,13 +190,15 @@ struct Book
 
 impl Book
 {
-    // Lists decodable images; non-image members of the archive are not reading pages. What the
-    // book says of itself is left empty: `Book.load` reads it too.
+    // Lists decodable images; non-image members of the archive are not reading pages, and neither
+    // are the AppleDouble members macOS adds. What the book says of itself is left empty:
+    // `Book.load` reads it too.
     func loadPages(fileName: string)->Book fail
     {
         var result: #returntype
         result.archive = try Archive.Zip.load(fileName)
         for ref entry, index in result.archive.entries where not entry.isDirectory and
+                                                             not isMacMetadata(entry.path) and
                                                              (Image.canLoad(entry.path) or Path.lowercaseExtension(entry.path) == ".svg")
         {
             result.pages.add(index)

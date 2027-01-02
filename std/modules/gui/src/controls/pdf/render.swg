@@ -39,10 +39,41 @@ private const SubstituteSerif: [4] string = ["Times New Roman", "DejaVu Serif", 
 private const SubstituteSans:  [4] string = ["Arial", "Segoe UI", "DejaVu Sans", "Liberation Sans"]
 private const SubstituteMono:  [4] string = ["Courier New", "Consolas", "DejaVu Sans Mono", "Liberation Mono"]
 
+// Faces that may hold the characters of the Symbol and ZapfDingbats standard fonts.
+private const SubstituteSymbols: [6] string = ["Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols2", "Noto Sans Symbols", "OpenSymbol", "Arial Unicode MS"]
+
 // Returns the face standing in for a font whose program cannot be drawn.
 internal func substituteTypeface(fallbackFontFile: string, resource: maybe *const FontResource)->*const TypeFace fail
     where result from nothing
 {
+    // A symbol font needs a face with its characters: the caller's fallback when it has
+    // them, else an installed symbol face. Without either, the ordinary choice draws the
+    // missing-glyph box rather than another character.
+    if resource and resource.hasStandard and resource.standard.isSymbolic()
+    {
+        let probe = resource.standard == .Symbol ? '\u2200' : '\u2714'
+        if fallbackFontFile.count
+        {
+            let face = try TypeFace.load(fallbackFontFile)
+            if face.hasRune(probe)
+            {
+                return face
+            }
+        }
+
+        for candidate in SubstituteSymbols
+        {
+            let installed = FontFamily.findSystemFont(candidate)
+            if let face = catch FontFamily.createTypeFace(installed, FontFamilyStyleValues[0]) orelse null
+            {
+                if face.hasRune(probe)
+                {
+                    return face
+                }
+            }
+        }
+    }
+
     if fallbackFontFile.count
     {
         return try TypeFace.load(fallbackFontFile)
@@ -758,10 +789,18 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
     if not resource or item.textCodes.isEmpty() or item.textCodes.count != item.textAdvances.count
     {
         let face = cast(u32, item.standardFont)
-        standard.serif      = face / 4 == 1
-        standard.fixedPitch = face / 4 == 2
-        standard.bold       = (face & 1) != 0
-        standard.italic     = (face & 2) != 0
+        standard.standard   = item.standardFont
+        if item.standardFont.isSymbolic()
+        {
+            standard.hasStandard = true
+        }
+        else
+        {
+            standard.serif      = face / 4 == 1
+            standard.fixedPitch = face / 4 == 2
+            standard.bold       = (face & 1) != 0
+            standard.italic     = (face & 2) != 0
+        }
         resource            = ref standard
         index               = cast(u32, page.fonts.count) + face
     }

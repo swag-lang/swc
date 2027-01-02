@@ -75,6 +75,9 @@ private func familyOf(language: SourceLanguage, swag: bool)->SymbolFamily
     case .Go:            return .Go
     case .Rust:          return .Rust
     case .Python:        return .Python
+    case .Kotlin:        return .Kotlin
+    case .Swift:         return .Swift
+    case .Php:           return .Php
     default:             return .CLike
     }
 }
@@ -502,6 +505,13 @@ private impl SymbolScan
             .endStatement()
         }
 
+        // The opening tag of a PHP file is no part of the declaration after it.
+        if .family == .Php and token.isWord("php") and .previous.isPunctuation('?')
+        {
+            .scopes.backPtr().head.clear()
+            return
+        }
+
         if token.kind != .Punctuation
         {
             .addToHead(token)
@@ -631,7 +641,11 @@ private impl SymbolScan
         const Continuations = ["extends", "implements", "where", "when", "and", "or", "orelse", "in", "is", "as",
                                "instanceof", "of", "satisfies", "to", "until", "else", "fail"]
         let current = .scopes.backPtr()
-        let lines   = .family == .Swag or .family == .JavaScript or .family == .Go
+        let lines = .family == .Swag or
+                    .family == .JavaScript or
+                    .family == .Go or
+                    .family == .Kotlin or
+                    .family == .Swift
         if not token.leads or not lines or current.groups or current.head.isEmpty()
         {
             return false
@@ -789,8 +803,8 @@ private impl SymbolScan
             let symbol = .addDeclaration(declaration)
             .symbols[symbol].end = .previousEnd
 
-            // A C# namespace without braces holds the rest of the file.
-            if .language == .CSharp and declaration.body == .Space and .scopes.count == 1
+            // A C# or PHP namespace without braces holds the rest of the file.
+            if (.language == .CSharp or .language == .Php) and declaration.body == .Space and .scopes.count == 1
             {
                 .symbols[symbol].end = Swag.U64.Max
                 .scopes.backPtr().head.clear()

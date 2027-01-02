@@ -1,6 +1,6 @@
 //! Format: Descriptive tags of sound files.
-//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, native FLAC comments and pictures, Ogg Vorbis and Opus comments with picture blocks, Ogg FLAC comments, and optional Broadcast Wave fields.
-//! Not supported: ID3v1 trailers, unsynchronised ID3 tags, Ogg FLAC pictures, MP4 comments, linked pictures, and writing tags.
+//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, ID3v1 trailers of MP3, native FLAC comments and pictures, Ogg Vorbis and Opus comments with picture blocks, Ogg FLAC comments, and optional Broadcast Wave fields.
+//! Not supported: ID3v1 genres and comments, unsynchronised ID3 tags, Ogg FLAC pictures, MP4 comments, linked pictures, and writing tags.
 //! Role: This file reads descriptive tags, embedded pictures, and optional source fields.
 //
 #global #[Swag.StrictSafety]
@@ -70,6 +70,7 @@ struct SoundTags
 }
 
 private const Id3HeaderSize           = 10_u64
+private const Id3v1Size               = 128_u64
 internal const TagSizeLimit           = 16 * 1024 * 1024_u64
 private const SourceCommentLimit      = 64_u64
 private const SourceCommentNameLimit  = 128_u64
@@ -96,10 +97,13 @@ impl SoundTags
                                  .disc.isEmpty() and
                                  .genre.isEmpty()
 
-    // Reads descriptive tags from MP3 ID3v2, native FLAC, Ogg Vorbis, Ogg Opus or Ogg FLAC.
+    // Reads descriptive tags from MP3 ID3v2 and ID3v1, native FLAC, Ogg Vorbis, Ogg Opus or Ogg FLAC.
     //
     // A chained Ogg file gives the tags of its first recording. [[Audio.SoundLink.readTags]] reads
     // those of the others.
+    //
+    // The title, artist, album, year and track of the ID3v1 trailer of an MP3 file fill the
+    // fields its ID3v2 tag leaves empty.
     //
     // With `withPicture`, reads the embedded picture too, favoring a declared front cover.
     // The returned value owns all of its text and picture data.
@@ -142,6 +146,26 @@ impl SoundTags
             return result
         }
 
+        // Fills the fields still empty from the 128-byte ID3v1 trailer, when the file ends with one.
+        func fillFromTrailer(file: *File.FileStream, fileName: string, tags: *SoundTags)
+        {
+            let info = catch File.info(fileName)
+            {
+                return
+            }
+
+            if info.size < Id3v1Size
+            {
+                return
+            }
+
+            var trailer: [Id3v1Size] u8
+            if catch file.readExactAt(info.size - Id3v1Size, trailer) orelse false
+            {
+                tags.decodeId3v1(trailer)
+            }
+        }
+
         if head[0] == 'I' and head[1] == 'D' and head[2] == '3'
         {
             if not isSyncSafe(head[6 until 10])
@@ -152,6 +176,7 @@ impl SoundTags
             let size = Id3HeaderSize + syncSafe(head[6 until 10])
             if size > TagSizeLimit
             {
+                fillFromTrailer(ref file, fileName, ref result)
                 return result
             }
 
@@ -162,10 +187,19 @@ impl SoundTags
                 var decoded: SoundTags
                 if decoded.decodeId3(tag.toSlice(), withPicture)
                 {
+                    fillFromTrailer(ref file, fileName, ref decoded)
                     return decoded
                 }
             }
 
+            fillFromTrailer(ref file, fileName, ref result)
+            return result
+        }
+
+        // An MPEG audio stream without a leading tag may still carry the trailer.
+        if head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
+        {
+            fillFromTrailer(ref file, fileName, ref result)
             return result
         }
 
@@ -248,6 +282,53 @@ impl SoundTags
 
 internal impl SoundTags
 {
+    // Reads the fields of an ID3v1 trailer into those still empty. Its text is ISO-8859-1, in
+    // fixed widths padded with nulls or spaces.
+    mtd decodeId3v1(trailer: [..] const u8)
+        where ends .title
+        where ends .artist
+        where ends .album
+        where ends .year
+        where ends .track
+    {
+        if trailer.count != Id3v1Size or trailer[0] != 'T' or trailer[1] != 'A' or trailer[2] != 'G'
+        {
+            return
+        }
+
+        func fill(field: *String, bytes: [..] const u8)
+        {
+            if not field.isEmpty()
+            {
+                return
+            }
+
+            var text: String
+            for byte in bytes
+            {
+                if byte == 0
+                {
+                    break
+                }
+
+                text += cast(rune, byte)
+            }
+
+            deref field = String.from(Latin1.trim(text.toString()))
+        }
+
+        fill(ref .title, trailer[3 until 33])
+        fill(ref .artist, trailer[33 until 63])
+        fill(ref .album, trailer[63 until 93])
+        fill(ref .year, trailer[93 until 97])
+
+        // ID3v1.1 ends the comment with a null and the track number.
+        if .track.isEmpty() and trailer[125] == 0 and trailer[126] != 0
+        {
+            .track = Format.toString("%", trailer[126])
+        }
+    }
+
     // Reads the text frames of a complete ID3v2 tag, header included, and its picture frames
     // with `withPicture`.
     mtd decodeId3(tag: [..] const u8, withPicture = false)->bool

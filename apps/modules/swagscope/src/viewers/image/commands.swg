@@ -25,6 +25,8 @@ impl PictureCommands
     const SetChannel          = "scope.image.setChannel"
     const ConfigureInspection = "scope.image.configureInspection"
     const ReadHistogram       = "scope.image.readHistogram"
+    const MoveProbe           = "scope.image.moveProbe"
+    const CopyProbe           = "scope.image.copyProbe"
 
     const ZoomPresets = ["scope.image.zoom25", "scope.image.zoom50", "scope.image.zoom100", "scope.image.zoom200"]
     const ZoomLevels  = [25_u32, 50, 100, 200]

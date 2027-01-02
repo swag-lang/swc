@@ -50,12 +50,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   those marks. Solid rectangular link borders with an explicit RGB color now render when `/AP`
   and `/BS` are absent. Appearance streams retain precedence and link destinations stay intact.
   [Artifex Ghostscript color manual](https://raw.githubusercontent.com/ArtifexSoftware/ghostpdl/45f5dd5660d4ceabdc51171dde95daabd376e6c9/doc/GS9_Color_Management.pdf)
-- A highlight annotation without `/AP`, as ReportLab writes it, paints nothing in Scope where
-  Poppler draws the yellow band.
-- `appendAnnotationAppearances` stops after the first 128 entries of a page's `/Annots`, links
-  included, and reports no omission: later appearances (form values, stamps) silently vanish.
-- Next: remove the 128-annotation limit with a fixture that has more, then paint text markup
-  annotations that carry no appearance from their `/QuadPoints` and `/C`.
+- Highlights without `/AP` are painted from `/QuadPoints` and `/C`. Underline, strike-out and
+  squiggly annotations without `/AP` still paint nothing.
+- Next: paint the remaining text markup annotations that carry no appearance.
   Add fixtures for view and print flags and non-axis-aligned appearance clips, then retain
   annotation objects and their original appearance states on save. Cover `/BS`, dashed and
   rounded borders, and the remaining annotation color forms.
@@ -595,15 +592,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   replacement, truncation or modification cannot mix revisions across page workers or printing.
 - Related: std.gui.pdf.029, std.gui.pdf.031, std.gui.pdf.050, app.scope.viewers.009
 
-### std.gui.pdf.057 — Map non-embedded Symbol and ZapfDingbats text to its characters
+### std.gui.pdf.057 — Report Symbol and ZapfDingbats characters that no face can draw
 
-- Tags: #bug #conformance #rendering #i18n #font #pdf
-- Evidence: text set in a non-embedded ZapfDingbats or Symbol font, as in ReportLab check boxes,
-  shows the Latin letters of its codes (`nnnnnnn`) instead of the symbols they select.
-- Next: decode both standard fonts through their built-in encodings to Unicode, then draw the
-  characters with a fallback face that has them.
-- Done when: such text shows, copies and searches as its symbols, and a character without a glyph
-  is reported instead of shown as another one.
+- Tags: #bug #conformance #rendering #font #pdf
+- Evidence: non-embedded Symbol and ZapfDingbats text decodes, copies and saves as its symbols.
+  Drawing needs the caller's fallback font or an installed face that has them (`Segoe UI Symbol`,
+  `DejaVu Sans`, `Noto Sans Symbols`, `OpenSymbol`). Without one, or for a character that the
+  chosen face lacks, the missing-glyph box is drawn and the page reports no omission.
+- Next: report the missing glyph to the reader of the page, or embed a symbol face.
+- Done when: a character without a glyph is reported.
 
 ### std.gui.pdf.058 — Explain a wrong fill inside an isolated PDF group
 

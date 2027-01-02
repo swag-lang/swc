@@ -168,6 +168,13 @@ impl ViewerResumePoint
                 .progress = cast(f32, grid.topRow) / cast(f32, last)
             }
 
+        case Viewers.Xlsx.Panel as view where view.sheet < view.workbook.sheets.count and view.sheet != view.workbook.activeSheet:
+
+            // Another sheet than the one the workbook opens on is a place to come back to,
+            // wherever it is scrolled.
+            let share = cast(f32, view.sheet + 1) / cast(f32, view.workbook.sheets.count + 1)
+            .progress = Math.clamp(share, StartedShare, 0.5)
+
         default:
             .progress = ViewerResumePoint.scrolledShare(unwrap session.view)
         }

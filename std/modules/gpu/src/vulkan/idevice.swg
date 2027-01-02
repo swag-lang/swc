@@ -1981,32 +1981,26 @@ internal impl VulkanDevice
     mtd submitForPresentation(desc: SubmitDesc, acquire, present: VkSemaphore, presentTimeline: bool = false)->SubmitTicket fail
     {
         try .checkWaits(desc.waits)
-        .pollShaderReload()
+        let queueIndex = .kindQueue[cast(u32, desc.queue)]
+        let queue      = ref .queues[queueIndex]
+        var encoded: VulkanEncodedLists
+        let ahead = .takeEncoded(desc, queueIndex, ref encoded)
+        defer #fail .recycleEncoded(ref encoded)
 
-        // Pipelines whose shaders cooked take the place of their fallback before any list reads them.
-        .publishCompletedPipelines()
+        // Pipelines whose shaders cooked take the place of their fallback before any list reads
+        // them. Lists translated ahead read those published then, which must stay until the last.
+        if not ahead and .encodedAhead.isEmpty()
+        {
+            .pollShaderReload()
+            .publishCompletedPipelines()
+        }
 
         // Check before changing any resource states or encoding commands.
-        for list, index in desc.lists
-        {
-            try checkDispatchGroupCounts(list.dispatchGroups, .limits.maxComputeWorkGroupCount)
-            let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
-            if list.isSuspended() != resumable
-            {
-                fail Errors.BadParameterError{"a suspended command list is not followed by a resumed one in its submission"}
-            }
-
-            if list.isResumed() and not index
-            {
-                fail Errors.BadParameterError{"a resumed command list starts its submission"}
-            }
-        }
+        try .checkLists(desc.lists)
 
         try .flushUploads()
         defer .submissionState.clear()
         defer #fail .submissionState.rollback()
-        let queueIndex = .kindQueue[cast(u32, desc.queue)]
-        let queue      = ref .queues[queueIndex]
         var timings: [..] ListTiming = desc.timings
         let timed      = timings.count != 0
         Swag.assert(not timed or desc.timings.count == desc.lists.count, "give one timing per submitted list")
@@ -2014,47 +2008,40 @@ internal impl VulkanDevice
         // Each run of lists translates into one command buffer. Lists read and write no record
         // while they are translated, so several runs translate in parallel, each into a command
         // buffer of its own lane, once the lists hold enough commands to pay for the jobs.
-        var commands = 0_u64
-        for list in desc.lists
+        var inParallel = ahead
+        if not ahead
         {
-            commands += list.commands.count
+            let commands     = commandsOf(desc.lists)
+            let parallelWork = desc.lists.count > 1 and commands >= .parallelCommands
+            encoded    = VulkanEncodedLists.plan(queueIndex, desc.lists, parallelWork ? .runCommands(commands) : Swag.U64.Max)
+            inParallel = parallelWork and encoded.runs.count > 1
         }
 
-        var runs: Array!{VulkanListRun}
-        let parallelWork = desc.lists.count > 1 and commands >= .parallelCommands
-        let share        = Math.max(commands / (Hardware.processorCount() * 2), Math.min(.parallelCommands, MinRunCommands))
-        planListRuns(desc.lists, parallelWork ? share : Swag.U64.Max, ref runs)
-        let inParallel = parallelWork and runs.count > 1
-
-        var buffers: Array!{VkCommandBuffer}
-        var lanes:   Array!{u32}
-        var weights: Array!{u64}
-        buffers.reserve(runs.count)
-        lanes.reserve(runs.count)
-        weights.resize(runs.count)
-        defer #fail
+        if inParallel
         {
-            for buffer, index in buffers where buffer != cast(VkCommandBuffer, 0)
+            for list in desc.lists
             {
-                .recycle(queue, buffer, lanes[index], weights[index], queue.submitted)
+                try .recordList(list)
+            }
+
+            if not ahead
+            {
+                try .encodeRuns(Swag.makeSlice(ref encoded, 1), Swag.makeSlice(ref desc, 1))
             }
         }
-
-        var encoded: VulkanDeviceStats
-        if not inParallel
+        else
         {
-            for run, index in runs
+            for run, index in encoded.runs
             {
-                buffers.add(try .beginCommands(queue, count: run.commands, weight: ref weights[index]))
-                lanes.add(0)
+                encoded.buffers[index] = try .beginCommands(queue, count: run.commands, weight: ref encoded.weights[index])
                 for listIndex in run.first until run.first + run.count
                 {
                     let list  = desc.lists[listIndex]
                     let begin = timed ? Time.monotonicTicks() : 0
-                    var encoder = .encoder(list, queueIndex, buffers.back())
+                    var encoder = .encoder(list, queueIndex, encoded.buffers[index])
                     try .recordList(list)
                     try encoder.run()
-                    addCounts(ref encoded, encoder.counts)
+                    addCounts(ref encoded.counts, encoder.counts)
                     if timed
                     {
                         timings[listIndex] = {begin, Time.monotonicTicks()}
@@ -2062,66 +2049,10 @@ internal impl VulkanDevice
                 }
             }
         }
-        else
-        {
-            // Each job resets and begins the command buffer of its own lane: on some drivers,
-            // resetting a buffer that held a large list costs as much as a part of its translation.
-            try .createLanes(queue, cast(u32, runs.count))
-            for list in desc.lists
-            {
-                try .recordList(list)
-            }
 
-            for index in runs.count
-            {
-                lanes.add(cast(u32, index))
-            }
-
-            buffers.resize(runs.count)
-
-            // Jobs start longest first, the number of commands standing for the cost of a run:
-            // the runners that take the last, short runs finish close together.
-            Swag.assert(runs.count <= 0xFFFF, "submit at most 65535 command buffers at once")
-            .encodeOrder.clear()
-            for run, index in runs
-            {
-                .encodeOrder.add((run.commands << 16) | index)
-            }
-
-            .encodeOrder.sortReverse()
-
-            var counts: Array!{VulkanDeviceStats}
-            counts.resize(runs.count)
-            var encoding = {device: me, queue, queueIndex, lists: desc.lists, runs: runs.toSlice(), order: .encodeOrder.toSlice(),
-                            commands: buffers.toSlice(), weights: weights.toSlice(), counts: counts.toSlice(), timings: timings}
-            try parallel for |ref encoding| job in runs.count
-            {
-                let index    = encoding.order[job] & 0xFFFF
-                let run      = encoding.runs[index]
-                let commands = try encoding.device.beginCommands(encoding.queue, cast(u32, index), run.commands, ref encoding.weights[index])
-                encoding.commands[index] = commands
-                for listIndex in run.first until run.first + run.count
-                {
-                    let begin   = encoding.timings.count ? Time.monotonicTicks() : 0
-                    var encoder = encoding.device.encoder(encoding.lists[listIndex], encoding.queueIndex, commands)
-                    try encoder.run()
-                    addCounts(ref encoding.counts[index], encoder.counts)
-                    if encoding.timings.count
-                    {
-                        encoding.timings[listIndex] = {begin, Time.monotonicTicks()}
-                    }
-                }
-            }
-
-            for counted in counts
-            {
-                addCounts(ref encoded, counted)
-            }
-        }
-
-        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), weights.toSlice(), acquire, present, desc.lists, runs.toSlice(),
-                                        presentTimeline: presentTimeline, trace: desc.trace)
-        addCounts(ref .counters, encoded)
+        let value = try .submitCommands(queueIndex, encoded.buffers.toSlice(), desc.waits, encoded.lanes.toSlice(), encoded.weights.toSlice(), acquire, present, desc.lists, encoded.runs.toSlice(),
+                                        presentTimeline: presentTimeline, commandsEnded: inParallel, trace: desc.trace)
+        addCounts(ref .counters, encoded.counts)
         .counters.stateMismatches += .submissionState.mismatches
         if inParallel
         {

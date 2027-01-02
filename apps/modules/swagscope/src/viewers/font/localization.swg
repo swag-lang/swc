@@ -89,6 +89,8 @@ struct Texts
     ui_LeftBearing:            string = "Left bearing"
     ui_RightBearing:           string = "Right bearing"
     ui_InkBounds:              string = "Ink bounds"
+    ui_Ascender:               string = "Ascender %"
+    ui_Descender:              string = "Descender %"
     ui_ControlBounds:          string = "Control bounds"
     ui_VerticalAdvance:        string = "Vertical advance"
     ui_TopBearing:             string = "Top bearing"

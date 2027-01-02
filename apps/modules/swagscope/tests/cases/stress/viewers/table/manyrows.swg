@@ -98,7 +98,7 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     }
     Swag.require(view.document.rowCount() == 133,
                  Format.toString("expected 133 rows, got %", view.document.rowCount()))
-    Swag.require(view.document.columns[0] == "id" and view.document.displaySum(0) == 397)
+    Swag.require(view.document.columns[0] == "id" and view.document.displaySum(0).value == 397)
     Swag.require(view.document.cell(view.document.row(0), 1) == "ready")
     Swag.require(Utf8.endsWith(view.document.cell(view.document.row(1), 1), "\"\nend"))
     Swag.require(view.document.cell(view.document.row(132), 1) == "café")
@@ -257,6 +257,13 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     view.exportLoad.task.wait()
     host.pump()
     Swag.require(stopped and not view.exportLoad.isPending() and not File.exists(written))
+
+    // The sheet of an indexed table profiles its columns on a worker, and closing the table stops it.
+    let sheet = InfoSheet.create(ref host.root)
+    view.describeInformation(sheet)
+    Swag.require(view.document.isIndexed() and view.profileLoad.isPending() and view.profiles.isEmpty())
+    completeViewerBackgroundLoad(ref host, ref view.profileLoad)
+    Swag.require(view.profiles.count == 3 and view.profiles[1].maximum.whole == 20_000)
 
     // Closing the view retires a request still being answered.
     view.clearFilters()

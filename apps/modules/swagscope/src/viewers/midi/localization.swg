@@ -65,6 +65,9 @@ struct Texts
     ui_Changes:              string = "% changes"           // A tempo, meter or key that changes several times.
     ui_Major:                string = "major"
     ui_Minor:                string = "minor"
+    ui_UnmatchedNoteOffs:    string = "Unmatched note-offs"     // Releases of a key that was not sounding.
+    ui_RetriggeredNotes:     string = "Retriggered notes"       // Notes cut by a new press of their key.
+    ui_UnreleasedNotes:      string = "Unreleased notes"        // Notes the end of their track cuts.
     err_TooLarge:            string = "the MIDI viewer accepts files up to 32 MiB"
     err_TooManyNotes:        string = "the MIDI file contains too many notes to display safely"
     err_Header:              string = "the file does not contain a valid Standard MIDI header"

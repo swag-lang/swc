@@ -23,6 +23,7 @@ struct OpenedScene
     substituteMeshes:     u32
     missingMaterials:     u32
     approximateMaterials: u32
+    omittedComponents:    u32     // Visible components the import could not place.
     skyAppearance:         SkyAppearance
     colorGrade:           ColorGrade
     report:               ImportReport
@@ -637,7 +638,7 @@ private impl SceneReader
                 {
                     try checkCancellation()
                     .lastAssetError = String.from(Errors.message(error))
-                    .result.scene.skippedPrimitives += 1
+                    .result.omittedComponents += 1
                     .result.report.add(package.name(object.nameIndex), .Component, .Unavailable, .lastAssetError)
                     continue
                 }
@@ -784,7 +785,7 @@ private impl SceneReader
                 {
                     try checkCancellation()
                     .lastAssetError = String.from(Errors.message(error))
-                    .result.scene.skippedPrimitives += 1
+                    .result.omittedComponents += 1
                     .result.report.add(package.name(object.nameIndex), .Component, .Unavailable, .lastAssetError)
                 }
             }
@@ -947,7 +948,7 @@ private impl SceneReader
         }
         else if .result.scene.nodes[node].visible
         {
-            .result.scene.skippedPrimitives += 1
+            .result.omittedComponents += 1
         }
     }
 

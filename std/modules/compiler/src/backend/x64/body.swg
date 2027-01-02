@@ -122,6 +122,7 @@ enum InstForm: u8
     Rotate          // `Shl` and `ShrU`: the bits that go out come back on the other side
     AndNot          // `And`: `~a & b`
     FlipSign        // `NegF`: `a`, with the other sign when the highest bit of integer `b` is set
+    FloatAbs        // `BitCast`: the floating-point value `a` without its sign
     Count           // `Select`: `b`, plus one when the condition `c` holds
     LowHalf         // `And`: the low 32 bits of `a`
     LowBits         // `And`: the low bits of `a`, as many as the low bits of `b` tell
@@ -1660,6 +1661,9 @@ private impl Body
         case .ExtendS, .ExtendU, .Truncate:
             .simplifyExtension(inst)
 
+        case .BitCast:
+            .foldFloatAbs(inst)
+
         case .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
             inst.c = .foldLoad(inst.a, inst.type)
             if inst.c != NoValue
@@ -1946,6 +1950,59 @@ private impl Body
         {
             inst.flags = .Zero
         }
+    }
+
+    // Keeps a floating-point sign mask in the vector registers instead of crossing to integer registers.
+    mtd foldFloatAbs(inst: *Inst)
+    {
+        if inst.type != .F32 and inst.type != .F64
+        {
+            return
+        }
+
+        let masked = .onlyDef(inst.a)
+        if not masked or
+           masked.op != .And or
+           masked.form != .None or
+           .values[inst.a].uses != 1 or
+           .values[inst.a].lastDef <= .first
+        {
+            return
+        }
+
+        let integer  = inst.type == .F32 ? IrType.I32 : .I64
+        let expected = inst.type == .F32 ? 0x7FFF_FFFF_u64 : 0x7FFF_FFFF_FFFF_FFFF_u64
+        if masked.type != integer or masked.flags & ~InstFlags.ImmB
+        {
+            return
+        }
+
+        var mask = masked.imm
+        if not (masked.flags & .ImmB) and (masked.b == NoValue or not .constantOf(masked.b, ref mask))
+        {
+            return
+        }
+
+        if mask != expected or .values[masked.a].uses != 1 or .values[masked.a].lastDef <= .first
+        {
+            return
+        }
+
+        let casted = .onlyDef(masked.a)
+        if not casted or
+           casted.op != .BitCast or
+           casted.type != integer or
+           .values[casted.a].type != inst.type or
+           not .isStable(casted.a, .values[masked.a].lastDef)
+        {
+            return
+        }
+
+        let source = casted.a
+        .values[source].uses += 1
+        .release(inst.a)
+        inst.a    = source
+        inst.form = .FloatAbs
     }
 
     // Takes the count of a shift before it was cut to the bits that the machine reads.

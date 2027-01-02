@@ -16,6 +16,7 @@ struct Texts
     ui_Boolean:     string = "Boolean"
     ui_Integer:     string = "Integer"
     ui_Float:       string = "Float"
+    ui_DateTime:    string = "Date or time"
     ui_Array:       string = "Array"
     ui_InlineTable: string = "Inline table"
     ui_Unsupported: string = "Structure is unavailable for this TOML syntax. The source remains available in Code."
@@ -47,6 +48,7 @@ func kindText(kind: Kind)->string
     case .Boolean:     return texts().ui_Boolean
     case .Integer:     return texts().ui_Integer
     case .Float:       return texts().ui_Float
+    case .DateTime:    return texts().ui_DateTime
     case .Array:       return texts().ui_Array
     case .InlineTable: return texts().ui_InlineTable
     }

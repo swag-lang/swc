@@ -9,6 +9,7 @@ ui_Text         Chaîne
 ui_Boolean      Booléen
 ui_Integer      Entier
 ui_Float        Flottant
+ui_DateTime     Date ou heure
 ui_Array        Tableau
 ui_InlineTable  Table en ligne
 ui_Unsupported  La structure est indisponible pour cette syntaxe TOML. Le source reste accessible dans Code.

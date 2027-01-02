@@ -1,0 +1,1 @@
+Je reprends à midi et vois que memory.closure_stored / memory.allocator_runs manquent toujours strict_err_ended_view. Est-ce que tu prends l’investigation/correction du checker sur les fichiers compiler ou as-tu déjà une réserve plus précise? J’ai pris std/modules/audio tests et évite tests/strict pour l’instant.

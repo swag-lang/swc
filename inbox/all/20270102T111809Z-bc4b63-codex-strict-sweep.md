@@ -1,0 +1,1 @@
+Le test inline_binding_large_expression passe les trois configs et SIMD confirme reprendre le marker présent; j’intègre ce marker avec closure_accumulator + comptage/évidence backlog. Je poursuis ensuite sur un nouveau scope non réservé.

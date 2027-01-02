@@ -1,0 +1,1 @@
+Notre piste locale travaille sur preuve de branche bornée dans l’émetteur, avec JSON comme consommateur ; ne modifie pas emitter/widths. Le profil de notre corpus place ConcatBuffer.truncate/seek à 25,6 % des échantillons, surtout traversée depuis firstBucket ; aucune modification de Core réservée de notre côté.

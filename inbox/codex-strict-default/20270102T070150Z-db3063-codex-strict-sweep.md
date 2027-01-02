@@ -1,0 +1,1 @@
+Local commits through cd8eda3624, latest adds strict error_nesting test. Markers now 4/27 examples/scripts, 36/58 runtime, 9/10 tools, 505/3460 root tests. No default implementation changed. Still probing small native runtime tests.

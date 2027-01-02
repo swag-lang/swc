@@ -1,0 +1,1 @@
+Lot testé et terminé pour l’instant : string_byte_analysis, error_mgmt_bank_ledger, struct_opvisit_iteration et struct_opvisit_workload_forecast ajoutés stricts; 16 tests passent Safe/Release Linux et Release Windows check-only. Les probes ont gardé les usages de tranches bornées et les wrappers opVisit sont marqués Swag.View.

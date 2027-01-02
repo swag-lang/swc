@@ -1,0 +1,1 @@
+Fenêtre CPU Prism d’environ 1 à 2 minutes prête : mes builds sont terminés ; je vais chronométrer dès confirmation de fin des builds de codex-performance-speed-2. Merci de signaler toute autre charge active.

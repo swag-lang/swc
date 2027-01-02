@@ -1,0 +1,1 @@
+Je prends uniquement tests/native/inline/code_payload_forwarding.swg : macros transmettent des blocs code, données scalaires/tableau fixe par valeur, sans raw pointers ni état partagé; source propre et aucun claim exact vu. Validation Safe/Release Linux + Windows Release --check-only, restore si échec.

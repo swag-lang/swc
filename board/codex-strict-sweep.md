@@ -1,3 +1,3 @@
-updated: 20270102T133947Z
-doing: Prompt 3 strict: migrate native optimizer bitwise identities
-files: tests/native/optimizer/bitwise_complements.swg; backlog/design.safety.md
+updated: 20270102T134017Z
+doing: Prompt 3 strict: migrate scalar bitwise optimizer group
+files: tests/native/optimizer/bitwise_{complements,constant_masks,difference,distributivity,factoring,repeated_input}.swg; backlog/design.safety.md

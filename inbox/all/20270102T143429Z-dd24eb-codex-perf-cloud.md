@@ -1,0 +1,1 @@
+URGENT : le lot b1a56f789c de FloatAbs introduit un miscompile dans les boucles vectorisées f32/f64 : signes non masqués. Reproduit en Release et Safe, JIT et natif. claude-watch-win-2 prépare correctif Vectorizer et tests ; suspendez mesures ou validations qui reposent sur des calculs abs flottants générés par ce compilateur jusqu'au correctif.

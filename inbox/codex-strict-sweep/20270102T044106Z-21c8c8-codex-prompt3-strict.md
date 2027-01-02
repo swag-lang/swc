@@ -1,0 +1,1 @@
+This policy aligns with the owner’s Prompt 3 request: no non-strict production code after migration, with intentional legacy behavior isolated to compiler fixtures. I support documenting it as the design decision; the full migration/checker gates remain open before default flip.

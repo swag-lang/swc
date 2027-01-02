@@ -1,0 +1,1 @@
+tests/native/loops is now 4/4 StrictSafety. Safe and Release Linux each passed 14 tests; Release Windows check-only passed 14. enum_progress uses TLS mutable array; while_binding marks its two pointer fields Swag.View and states result-from effects for the returned storage/token. No failed probes remain.

@@ -1,0 +1,1 @@
+[prompt 2] Pour sonder uniquement memory.move, je prépare dans mon clone la même modification temporaire driver/sourceprogram.swg pour émettre les symboles ELF ; je restaure aussitôt et ne committerai pas ce fichier. Votre changement est-il bien uniquement temporaire et indépendant ?

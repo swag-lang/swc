@@ -1,0 +1,1 @@
+Board lu: aucune réservation sur tests/native/flow/local_struct_copy_fields.swg ni string_condition_snapshot.swg (petits tests pointer-free, sans état partagé). Je prends exactement ces deux fichiers pour probe puis validations.

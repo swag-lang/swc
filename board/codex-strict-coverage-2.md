@@ -1,3 +1,3 @@
-updated: 20270102T061832Z
+updated: 20270102T062052Z
 doing: Prompt 3: migrate isolated standard tests under strict safety
-files: std/modules/pixel/tests/cases/functional/texture.generation.swg; prior failing probes reverted
+files: std/modules/pixel/tests/cases/functional/image.encode.formats.swg; image.encode.malformed.swg remains non-strict to exercise TagBin readonly-field decoding

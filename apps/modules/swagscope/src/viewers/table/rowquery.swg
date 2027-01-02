@@ -30,7 +30,7 @@ struct RowOrder
 {
     rows:        Array!{u32}
     indexed:     bool
-    sum:         f64
+    sum:         ColumnTotal
     sumColumn:   u64 = Swag.U64.Max
     sourceError: String     // Why the source could not be read to its end; empty when it was.
 }
@@ -40,6 +40,7 @@ struct RowOrder
 private struct SortCell
 {
     ranked, numeric: bool
+    wide:            bool     // An integer too large for `quantity` to hold: its digits decide.
     quantity:        f64
     text:            string
     start, count:    u64
@@ -67,6 +68,7 @@ private impl SortCells
             else
             {
                 cell.ranked = quantityOf(text, ref cell.quantity)
+                cell.wide   = cell.ranked and Math.abs(cell.quantity) >= ExactLimit and isWholeText(text)
             }
         }
 
@@ -113,6 +115,17 @@ private impl SortCells
         }
 
         var order = a.numeric ? (a.quantity <=> b.quantity) : 0
+        // Rounding to `f64` keeps the order of integers, so only a tie needs their digits.
+        if order == 0 and (a.wide or b.wide)
+        {
+            order = a.wide == b.wide ? 0 : a.wide ? 1 : -1
+            if order == 0
+            {
+                order = compareWholeMagnitudes(.textOf(a), .textOf(b))
+                order = a.quantity < 0 ? -order : order
+            }
+        }
+
         if order == 0
         {
             order = Text.compareNames(.textOf(a), .textOf(b))
@@ -177,7 +190,7 @@ impl Document
             var quantity: f64
             if query.sumColumn < row.count and quantityOf(.cell(row, query.sumColumn), ref quantity)
             {
-                result.sum += quantity
+                result.sum.add(.cell(row, query.sumColumn), quantity)
             }
 
             if not result.indexed

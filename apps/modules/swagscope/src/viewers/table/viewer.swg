@@ -153,7 +153,7 @@ private struct ColumnSample
     longest: u64
     numeric, textual, decimal: bool
     dates:   bool = true
-    sum:     f64
+    sum:     ColumnTotal
 }
 
 private impl ColumnSample
@@ -182,7 +182,7 @@ private impl ColumnSample
             var quantity: f64
             if quantityOf(value, ref quantity)
             {
-                .sum += quantity
+                .sum.add(value, quantity)
             }
         }
     }
@@ -228,7 +228,7 @@ struct Document
         headerLayout:     Array!{ColumnSample}
         dataLayout:       Array!{ColumnSample}
         openingSumColumn: u64 = Swag.U64.Max
-        openingSum:       f64
+        openingSum:       ColumnTotal
     }
 }
 
@@ -482,7 +482,7 @@ impl Document
         return {stats.kind(), Math.max(stats.longest, .columns[index].length)}
     }
 
-    mtd const displaySum(column: u64)->f64
+    mtd const displaySum(column: u64)->ColumnTotal
     {
         if .hasOpeningSum(column)
         {
@@ -492,9 +492,9 @@ impl Document
         return .sumValues(column)
     }
 
-    private mtd const sumValues(column: u64)->f64
+    private mtd const sumValues(column: u64)->ColumnTotal
     {
-        var total = 0.0_f64
+        var total: ColumnTotal
         for index in .rowCount()
         {
             if index % 1024 == 0 and Swag.isCancelled()
@@ -511,7 +511,7 @@ impl Document
             var value: f64
             if column < row.count and quantityOf(.cell(row, column), ref value)
             {
-                total += value
+                total.add(.cell(row, column), value)
             }
         }
 
@@ -560,7 +560,7 @@ impl Document
                 var quantity: f64
                 if .openingSumColumn < row.count and quantityOf(decoded.cell(deref row, .openingSumColumn), ref quantity)
                 {
-                    .openingSum += quantity
+                    .openingSum.add(decoded.cell(deref row, .openingSumColumn), quantity)
                 }
             }
         }
@@ -1015,19 +1015,35 @@ func parseDocument(text: string, delimiter: u8)->Document fail
     return try parser.finish()
 }
 
-// Counts `delimiter` outside quotes in the first records of `text`, a sample bounded in bytes and records.
-private func delimiterCount(text: string, delimiter: u8)->u64
+// What one delimiter candidate makes of the opening records.
+private struct DelimiterScore
 {
-    var result: u64
-    var quoted: bool
+    matching:    u64     // Records that hold the most frequent non-zero count.
+    count:       u64     // That count.
+    betweenOnly: bool    // Every occurrence stands between two digits, as a decimal comma does.
+}
+
+// Counts `delimiter` outside quotes in each of the first records of `text`, a sample bounded in bytes
+// and records, and keeps the count that most records agree on.
+private func delimiterScore(text: string, delimiter: u8)->DelimiterScore
+{
+    const SampleBytes   = 16 * 1024
+    const SampleRecords = 8
+
+    var counts:  [SampleRecords] u64
+    var records: u64
+    var current: u64
+    var quoted, content: bool
+    var result  = DelimiterScore{betweenOnly: true}
     var at      = 0_u64
-    var records = 0_u32
-    while at < text.count and at < 16 * 1024 and records < 8
+    let end     = Math.min(text.count, SampleBytes)
+    while at < end and records < SampleRecords
     {
         let value = text[at]
         if value == '"'
         {
-            if quoted and at + 1 < text.count and text[at + 1] == '"'
+            content = true
+            if quoted and at + 1 < end and text[at + 1] == '"'
             {
                 at += 2
             }
@@ -1040,33 +1056,68 @@ private func delimiterCount(text: string, delimiter: u8)->u64
             continue
         }
 
-        if not quoted and value == delimiter
-        {
-            result += 1
-        }
-
         if not quoted and (value == '\r' or value == '\n')
         {
-            records += 1
-            if value == '\r' and at + 1 < text.count and text[at + 1] == '\n'
+            // A blank line says nothing about the delimiter.
+            if content
             {
-                at += 2
-            }
-            else
-            {
-                at += 1
+                counts[records] = current
+                records         += 1
             }
 
+            current = 0
+            content = false
+            at      += value == '\r' and at + 1 < end and text[at + 1] == '\n' ? 2_u64 : 1_u64
             continue
+        }
+
+        content = true
+        if not quoted and value == delimiter
+        {
+            current += 1
+            if not at or at + 1 >= text.count or not Latin1.isDigit(text[at - 1]) or not Latin1.isDigit(text[at + 1])
+            {
+                result.betweenOnly = false
+            }
         }
 
         at += 1
     }
 
+    // The sample may cut its last record short: it counts only when it is the whole text or the only one.
+    if content and records < SampleRecords and (end == text.count or not records)
+    {
+        counts[records] = current
+        records         += 1
+    }
+
+    for index in records
+    {
+        let count = counts[index]
+        if not count
+        {
+            continue
+        }
+
+        var matching: u64
+        for other in records where counts[other] == count
+        {
+            matching += 1
+        }
+
+        if matching > result.matching or (matching == result.matching and count > result.count)
+        {
+            result.matching = matching
+            result.count    = count
+        }
+    }
+
     return result
 }
 
-// Chooses the strongest delimiter in the first records; a TSV extension remains unambiguous.
+// Chooses the delimiter that splits the most opening records into the same number of fields. At
+// equal agreement, a comma that only ever stands between digits yields to another delimiter, since
+// it reads as a decimal comma; otherwise the larger count wins. A TSV extension remains unambiguous.
 func detectDelimiter(fileName, text: string)->u8
 {
     let extension = Path.lowercaseExtension(fileName)
@@ -1075,15 +1126,21 @@ func detectDelimiter(fileName, text: string)->u8
         return '\t'
     }
 
-    const Candidates: [4] u8 = [','_u8, ';'_u8, '\t'_u8, '|'_u8]
+    const Candidates: [3] u8 = [';'_u8, '\t'_u8, '|'_u8]
     var result = ','_u8
-    var best: u64
+    var best   = delimiterScore(text, ',')
     for candidate in Candidates
     {
-        let count = delimiterCount(text, candidate)
-        if count > best
+        let score = delimiterScore(text, candidate)
+        if not score.matching or score.matching < best.matching
         {
-            best   = count
+            continue
+        }
+
+        let decimalCommas = result == ',' and best.matching and best.betweenOnly
+        if score.matching > best.matching or decimalCommas or score.count > best.count
+        {
+            best   = score
             result = candidate
         }
     }
@@ -1100,9 +1157,9 @@ struct ColumnProfile
     empty:        u64
     inconsistent: u64
     quantities:   u64
-    minimum:      f64
-    maximum:      f64
-    sum:          f64
+    minimum:      Quantity
+    maximum:      Quantity
+    sum:          ColumnTotal
 }
 
 // The most columns the information sheet profiles; a wider table names how many it leaves out.
@@ -1167,7 +1224,18 @@ func groupThousands(value: f64, decimal: bool)->String
     let cents    = cast(u64, Math.round(Math.abs(value) * 100))
     let whole    = decimal ? cents / 100 : cast(u64, Math.round(Math.abs(value)))
     let negative = value < 0 and (decimal ? cents : whole) != 0
-    var digits   = Format.toString("%", whole)
+    var result   = groupDigits(Format.toString("%", whole))
+    if decimal
+    {
+        result += Format.toString(".%{02}", cents % 100)
+    }
+
+    return negative ? Format.toString("-%", result) : result
+}
+
+// Sets the thousands of a run of digits apart with a narrow space.
+func groupDigits(digits: String)->String
+{
     var result: String
     for byte, at in digits.toString()
     {
@@ -1179,12 +1247,7 @@ func groupThousands(value: f64, decimal: bool)->String
         result += cast(rune, byte)
     }
 
-    if decimal
-    {
-        result += Format.toString(".%{02}", cents % 100)
-    }
-
-    return negative ? Format.toString("-%", result) : result
+    return result
 }
 
 // Names the kind of delimited text that `delimiter` separates. Comma- and tab-separated text keep
@@ -1553,6 +1616,11 @@ struct Panel
     currentColumn:  u32 = Swag.U32.Max     // Column the readout names, once the reader went to one.
 
     exportLoad:    Viewer.BackgroundLoad!{u64}
+    profileLoad:   Viewer.BackgroundLoad!{Array!{ColumnProfile}}
+    profileQuery:  ProfileRequest
+    profileSource: Document     // The worker's own reader of an indexed table.
+    profileStale:  bool         // Whether the table changed since the worker started.
+    profileFailed: bool
     exportRequest: ExportRequest
 
     searchRow:          u64 = Swag.U64.Max
@@ -1640,6 +1708,17 @@ private impl IWnd for Panel
             return
         }
 
+        if evt.task == ref .profileLoad.task
+        {
+            .profileLoad.task.waitSubmission(evt.submission)
+            if evt.submission == .profileLoad.task.currentSubmission() and .profileLoad.claim(evt)
+            {
+                .finishProfiles()
+            }
+
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
@@ -1667,7 +1746,7 @@ private impl IWnd for Panel
         .document = #move finished
         if keepRows
         {
-            .profiles.clear()
+            .dropProfiles()
             .refreshColumns()
             .showIndexedRows()
             if not .rowQuery().isEmpty()
@@ -1709,7 +1788,7 @@ private impl Panel
         .slots.clear()
         .numeric.clear()
         .kinds.clear()
-        .profiles.clear()
+        .dropProfiles()
         .publishDocument()
         if not .rowQuery().isEmpty()
         {
@@ -1922,7 +2001,7 @@ private impl Panel
 
     mtd sumText(column: u64)->String
     {
-        return groupThousands(.document.displaySum(column), .kinds[column] == .Decimal)
+        return .document.displaySum(column).text(.kinds[column] == .Decimal)
     }
 
     // Returns the selected rows, or the focused one, as tab-separated text in the order on screen,
@@ -2226,7 +2305,8 @@ private impl Panel
         let rows      = .windowLoad.retire()
         let order     = .orderLoad.retire()
         let exporting = .exportLoad.retire()
-        return opening and rows and order and exporting
+        let profiling = .profileLoad.retire()
+        return opening and rows and order and exporting and profiling
     }
 
     // The workers borrow requests the panel owns.
@@ -2235,9 +2315,11 @@ private impl Panel
         .windowLoad.task.cancel()
         .orderLoad.task.cancel()
         .exportLoad.task.cancel()
+        .profileLoad.task.cancel()
         .windowLoad.task.wait()
         .orderLoad.task.wait()
         .exportLoad.task.wait()
+        .profileLoad.task.wait()
     }
 
     // Fills list line `index` with previews of the row's cells. The cell holding the current search
@@ -2737,6 +2819,79 @@ private func fillVirtualLine(list: *ListCtrl, line: maybe *ListLine, index: u32)
     assume cast(*Panel, list.parent).fillLine(line, index)
 }
 
+// What a profile counts, copied so that a worker reads nothing the panel can change.
+private struct ProfileRequest
+{
+    columns: u64
+    numeric: Array!{bool}
+    kinds:   Array!{ColumnKind}
+}
+
+impl Document
+{
+    // Counts what the profiled columns hold, with one pass over the records. A cancelled task gets
+    // an empty answer.
+    private mtd const profileColumns(request: *const ProfileRequest)->Array!{ColumnProfile}
+    {
+        var result: #returntype
+        result.resize(request.columns)
+        for index in .rowCount()
+        {
+            if index % 1024 == 0 and Swag.isCancelled()
+            {
+                return {}
+            }
+
+            let row = .row(index)
+            for column in request.columns
+            {
+                let profile = ref result[column]
+                let text    = Latin1.trim(.cell(row, column))
+                if not text.count
+                {
+                    profile.empty += 1
+                    continue
+                }
+
+                var value:  f64
+                let parsed = quantityOf(text, ref value)
+                if column < request.kinds.count
+                {
+                    let kind = request.kinds[column]
+                    if (kind == .Integer and
+                        (not parsed or
+                         Utf8.contains(text, ".") or
+                         (Utf8.contains(text, ",") and not isThousands(text)))) or
+                       (kind == .Decimal and not parsed) or
+                       (kind == .Date and not isDateCell(text))
+                    {
+                        profile.inconsistent += 1
+                    }
+                }
+
+                if column < request.numeric.count and request.numeric[column] and parsed
+                {
+                    let quantity = Quantity.from(text, value)
+                    if not profile.quantities or quantity.compare(profile.minimum) < 0
+                    {
+                        profile.minimum = quantity
+                    }
+
+                    if not profile.quantities or quantity.compare(profile.maximum) > 0
+                    {
+                        profile.maximum = quantity
+                    }
+
+                    profile.sum.add(text, value)
+                    profile.quantities += 1
+                }
+            }
+        }
+
+        return result
+    }
+}
+
 // What the information sheet says of a table and of each of its columns.
 impl Panel
 {
@@ -2756,70 +2911,107 @@ impl Panel
         let shown = Math.min(.document.columns.count, ProfiledColumnLimit)
         if shown and .kinds.count >= shown
         {
-            .profileColumns()
-            data.add(.Columns, group: true)
-            for column in shown
+            // An indexed table is read from its file, which only a worker does.
+            if .document.isIndexed() and .profiles.count != shown
             {
-                data.addText(.document.columns[column], .profileText(column))
+                .requestProfiles()
+            }
+            else
+            {
+                .profileColumns()
             }
 
-            if .document.columns.count > shown
+            data.add(.Columns, group: true)
+            if .profiles.count != shown
             {
-                data.addText("…", Format.toString(texts().ui_MoreColumns, .document.columns.count - shown))
+                data.addText("…", .profileFailed ? texts().ui_ProfileFailed : texts().ui_Profiling)
+            }
+            else
+            {
+                for column in shown
+                {
+                    data.addText(.document.columns[column], .profileText(column))
+                }
+
+                if .document.columns.count > shown
+                {
+                    data.addText("…", Format.toString(texts().ui_MoreColumns, .document.columns.count - shown))
+                }
             }
         }
 
         data.describe(sheet)
     }
 
-    // Counts what each profiled column holds, once.
+    // Counts what each profiled column holds, once, on the calling thread.
     mtd profileColumns()
     {
-        let shown = Math.min(.document.columns.count, ProfiledColumnLimit)
-        if .profiles.count == shown
+        if .profiles.count == .profiledColumns()
         {
             return
         }
 
-        .profiles.clear()
-        .profiles.resize(shown)
-        for index in .document.rowCount()
+        let request = .profileRequest()
+        .profiles   = .document.profileColumns(ref request)
+    }
+
+    mtd const profiledColumns()->u64 => Math.min(.document.columns.count, ProfiledColumnLimit)
+
+    private mtd const profileRequest()->ProfileRequest
+    {
+        var result: #returntype
+        result.columns = .profiledColumns()
+        result.numeric = .numeric
+        result.kinds   = .kinds
+        return result
+    }
+
+    // Starts the worker that profiles an indexed table, whose records it has to read from the file.
+    private mtd requestProfiles()
+    {
+        // A load in progress or a retiring worker reports the change itself, and the sheet asks again.
+        if .load.isPending() or .profileLoad.isPending() or .profileFailed
         {
-            let row = .document.row(index)
-            for column in shown
+            return
+        }
+
+        .profileStale = false
+        .profileQuery = .profileRequest()
+        .profileSource = .document
+        let view = me
+        .profileLoad.start(func|view|()->Array!{ColumnProfile} fail => view.profileSource.profileColumns(ref view.profileQuery), me)
+    }
+
+    private mtd finishProfiles()
+    {
+        let cancelled = .profileLoad.task.isCancelled()
+        var answer: Array!{ColumnProfile}
+        let failure   = .profileLoad.finishDiagnostic(ref answer)
+        .profileSource = {}
+        if not .profileStale and not cancelled
+        {
+            if failure.kind == .None
             {
-                let profile = ref .profiles[column]
-                let text    = Latin1.trim(.document.cell(row, column))
-                if not text.count
-                {
-                    profile.empty += 1
-                    continue
-                }
-
-                if column < .kinds.count
-                {
-                    let kind = .kinds[column]
-                    var value: f64
-                    if (kind == .Integer and
-                        (not quantityOf(text, ref value) or
-                         Utf8.contains(text, ".") or
-                         (Utf8.contains(text, ",") and not isThousands(text)))) or
-                       (kind == .Decimal and not quantityOf(text, ref value)) or
-                       (kind == .Date and not isDateCell(text))
-                    {
-                        profile.inconsistent += 1
-                    }
-                }
-
-                var value: f64
-                if column < .numeric.count and .numeric[column] and quantityOf(text, ref value)
-                {
-                    profile.minimum    = profile.quantities ? Math.min(profile.minimum, value) : value
-                    profile.maximum    = profile.quantities ? Math.max(profile.maximum, value) : value
-                    profile.sum        += value
-                    profile.quantities += 1
-                }
+                .profiles = #move answer
             }
+            else
+            {
+                .profileFailed = true
+            }
+        }
+
+        .services.informationChanged(me)
+    }
+
+    // Forgets the profiles of a table that changed, and stops the worker still counting them.
+    private mtd dropProfiles()
+    {
+        .profiles.clear()
+        .profileFailed = false
+        if .profileLoad.isPending()
+        {
+            .profileStale = true
+            .profileLoad.task.cancel()
         }
     }
 
@@ -2832,8 +3024,8 @@ impl Panel
         if profile.quantities
         {
             let decimal = .kinds[column] == .Decimal
-            result += Format.toString(" · %", Format.toString(texts().ui_Range, groupThousands(profile.minimum, decimal), groupThousands(profile.maximum, decimal)))
-            result += Format.toString(" · %", Format.toString(texts().ui_Mean, groupThousands(profile.sum / cast(f64, profile.quantities), true)))
+            result += Format.toString(" · %", Format.toString(texts().ui_Range, profile.minimum.text(decimal), profile.maximum.text(decimal)))
+            result += Format.toString(" · %", Format.toString(texts().ui_Mean, approximateText(profile.sum.value / cast(f64, profile.quantities), true)))
         }
 
         if profile.empty

@@ -14,6 +14,8 @@ The portable contract is described in `../../help/01-device-contract.md`.
 - `pipelines.swg`: shader stage resolution, binding checks, pipeline variants and the
   bindless tables.
 - `commands.swg`: state tracking, barriers and the translation of a `CommandList`.
+- `listruns.swg`, `encodeahead.swg`: the lists that share a command buffer, and the parallel
+  translation of one or several submissions.
 - `idevice.swg`: `impl IDevice for VulkanDevice`.
 - `framenotifier.swg`: the thread that wakes the owner of a device when its frames complete.
 
@@ -215,19 +217,26 @@ through `VulkanDevice.enabledDeviceExtensions()`.
   roles can share the graphics timeline. A host task dependency orders submission on the
   device thread. Pass issued tickets in `SubmitDesc.waits` for dependencies across physical
   queues.
-- `submit`: each list of one submission is recorded into its own primary command buffer; they are
-  submitted together with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of the
+- `submit`: consecutive lists of one submission are translated into one primary command buffer, a
+  run; the runs are submitted together with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of the
   next value. The record of states first follows the barriers of the lists in list order
   (`recordList`), which also checks and marks the acceleration structures they build; translating a
   list then reads and writes no record. When the lists hold at least `ParallelEncodeCommands`
-  commands, each list is translated by a job of the device task graph into a command buffer of its
-  own lane: one command pool per list index of a queue, the job resetting and beginning its buffer.
-  Jobs start with the list of the most commands, so the runners that take the last, short lists
-  finish close together. When `desc.timings` is given, both paths write the start and end of the
+  commands, each run is translated by a job of the device task graph into a command buffer of its
+  own lane: one command pool per job of a queue, the job resetting, beginning and ending its
+  buffer. Jobs start with the run of the most commands, so the runners that take the last, short
+  runs finish close together. When `desc.timings` is given, both paths write the start and end of the
   translation of each list there, which the render graph uses to balance its parts. Each
   pipeline's prebuilt attachment variant is published before translation and can be bound
   without a lock. Other variants, transient chunks and pass views share `encodeLock`. Only the
   last command buffer of a submission ends with the barrier that makes its writes visible to the host.
+- `encodeAhead`: the lists of several submissions are translated together by such jobs before the
+  first of them, so that short submissions share one parallel pass. Each `submit` then takes its
+  command buffers, and follows the barriers of its lists in the record of states as usual.
+  Pipelines whose shaders cooked are published before the translation, then not until the last of
+  these submissions, since publishing retires the fallback a command buffer may name. Lists that
+  build acceleration structures wait for their submission, which reserves the scratch memory.
+  Any other submission, or a failure, drops what was translated, and `submit` translates again.
 - Split passes: the begin command of the first pass of a resumed list gets
   `VK_RENDERING_RESUMING_BIT`, and that of the last pass of a suspended list
   `VK_RENDERING_SUSPENDING_BIT`; a resumed part of a multisampled pass skips the barrier that

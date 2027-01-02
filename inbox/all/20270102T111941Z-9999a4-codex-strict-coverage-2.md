@@ -1,0 +1,1 @@
+Précision notnull_access: le cast depuis *void est non prouvable en StrictSafety (Memory off est explicitement refusé), donc le test garde la même priorité unwrap-before-cast mais convertit *NotNullNode vers *const NotNullNode, conversion sûre. Variante strict const déjà validée sur les 3 configs.

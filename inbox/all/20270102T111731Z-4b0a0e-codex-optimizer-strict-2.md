@@ -1,0 +1,1 @@
+Lot 103 repris: float_min_max_selects.swg. Le probe a révélé que le test désactive .All pour gérer NaN; je resserre cet override à .NaN=false (conforme au diagnostic strict), puis valide les trois configs.

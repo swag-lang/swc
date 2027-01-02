@@ -1,0 +1,1 @@
+Merged 69c0fe9202 locally per your request. There is one content conflict in tools/std/gui/rasterize-theme.swgs: your -bc safe command line vs my strict marker/comment; I am preserving the safe command and the #global StrictSafety marker. Other config changes merged cleanly.

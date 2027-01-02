@@ -81,6 +81,9 @@ internal struct ProbeVolume
     outerDepth:           f32         // A dolly can leave the focus fixed on the same surface.
     outerRescaled:        bool        // Old cell coordinates no longer represent the same world positions.
     wideGrid:             bool        // Widen the middle grid to reach the sides of an open scene.
+    farMiddle:            bool        // Widen it further, to the farthest visible surfaces.
+    pendingMiddle:        u32
+    stableMiddleFrames:   u32
     compactCoverage:      bool    // Whether the refined lone grid keeps scene-wide reach.
     stableFrames:         u32
     stableOuterFrames:    u32
@@ -224,7 +227,18 @@ internal impl ProbeVolume
                 .wideGrid = size.y > .baseSpacing and ((wideX and wideZ) or duplicate)
                 if .wideGrid
                 {
-                    .spacing[1] = 1.5 * .baseSpacing
+                    // A surface just past this grid would take its light from probes four meters apart, most of them inside
+                    // the walls of a corridor. Widen the grid when that is enough to hold the eye and the farthest surface.
+                    let cells = cast(f32, Math.min(.counts[0], .counts[2]) - 4)
+                    let reach = (focus.depth + focus.farOffset.length()) / cells
+                    let slack = .farMiddle ? 0.15_f32 : 0
+                    let wider = reach > 1.5 - slack and reach <= 2 + slack
+                    if .settled(cast(u32, wider), ref .pendingMiddle, ref .stableMiddleFrames)
+                    {
+                        .farMiddle = wider
+                    }
+
+                    .spacing[1] = .farMiddle ? 2 : 1.5
                 }
             }
         }

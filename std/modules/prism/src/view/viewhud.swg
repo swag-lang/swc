@@ -213,13 +213,16 @@ internal impl ViewHudState
             else
             {
                 badges.title = "Modified rendering"
-                let view = debugViewName(settings.screenSpace.debugView)
-                if view.count
+                let screen = debugViewName(settings.screenSpace.debugView)
+                let views: [?] string = [screen, probeViewName(settings.globalIllumination.debugView),
+                                         settings.screenSpace.diffuse.finalGather.diagnosticName()]
+                for view in views where view.count != 0
                 {
                     badges.items.add({key: String.from("debug-view"), label: String.from(view), dismissible: false})
                 }
 
-                if settings.mode != .Lit and settings.mode != .AmbientOcclusion
+                // The view of the occlusion already names it.
+                if settings.mode != .Lit and settings.mode.displayName() != screen
                 {
                     badges.items.add({key: String.from("mode"), label: String.from(settings.mode.displayName()), dismissible: false})
                 }
@@ -585,6 +588,21 @@ internal func cookName(kind: ViewCook)->string
     }
 }
 
+// Names every view, so that a new one cannot replace the picture without a badge.
+private func probeViewName(view: ProbeDebugView)->string
+{
+    switch view
+    {
+    case .None:            return ""
+    case .Probes:          return "Light probes"
+    case .IrradianceAtlas: return "Probe irradiance atlas"
+    case .VisibilityAtlas: return "Probe distance atlas"
+    case .ProbeState:      return "Probe states"
+    case .InstanceBvh:     return "Instance bounds"
+    }
+}
+
+// Names every view, as [[probeViewName]] does.
 private func debugViewName(view: ScreenSpaceDebugView)->string
 {
     switch view
@@ -598,6 +616,6 @@ private func debugViewName(view: ScreenSpaceDebugView)->string
     case .Normals:          return "Normals"
     case .Roughness:        return "Roughness"
     case .Clusters:         return "Clusters"
-    default:                return ""
+    case .None:             return ""
     }
 }

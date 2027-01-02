@@ -748,3 +748,31 @@ private func pinValue(bake: *const MaterialBake, input: SurfaceInput)->*const Su
     Swag.require(surface.baseColor.x == 125 and surface.baseColor.y == 250 and surface.baseColor.z == 500)
     Swag.require(surface.emissive == Vector3{})
 }
+
+// The rays and the shadows read the color of the material, not the shader of its graph. A white wall would reflect all
+// the light that it receives: bake the color, or keep one of the textures that a color of the place mixes.
+#test
+{
+    for kind in ["MaterialExpressionVertexColor", "MaterialExpressionWorldPosition"]
+    {
+        var graph = GraphWriter.create()
+        let albedo = graph.texture("/Game/T_Wall_BC", "SAMPLERTYPE_Color")
+        graph.begin()
+        let place = graph.end(kind)
+        let mixed = graph.binary("MaterialExpressionMultiply", albedo, place)
+        graph.begin()
+        graph.link("Input", mixed)
+        let color = graph.end("MaterialExpressionFrac")
+        graph.begin()
+        graph.link("BaseColor", color)
+        let object = graph.end("Material")
+
+        var mounts: ProjectMounts
+        let source = expect readSurface(ref mounts, ref graph.package, graph.package.exports[object - 1])
+        let base   = ref source.values[cast(u32, SurfaceInput.BaseColor)]
+        Swag.require((source.shader.outputs & (1_u32 << cast(u32, SurfaceInput.BaseColor))) != 0)
+        Swag.require(base.present, kind)
+        let isBaked = base.texels.images.count == 1 and base.texels.images[0].path == "/Game/T_Wall_BC"
+        Swag.require(isBaked or base.texture == "/Game/T_Wall_BC")
+    }
+}

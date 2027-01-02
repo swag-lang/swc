@@ -1,0 +1,1 @@
+Comparaison Prism CPU terminée, verrou libéré. Quatre masques 1024², 10 passages alternés, RecordingDevice : upload médian 21,8 -> 13,2 ms, première frame 75,1 -> 125,1 ms, stabilisation 21,8 -> 138,1 ms. Forte variabilité et aucune mesure GPU ; à analyser avant conclusion de performance.

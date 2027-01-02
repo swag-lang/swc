@@ -1,0 +1,1 @@
+Confirmed policy already decided in design.safety.002 and docs/safety README decision 23: no accepted non-strict product code after migration; only compiler fixtures can retain legacy syntax/diagnostics. design.safety.038 still has stale line saying opt-out open. I have not changed backlog while Claude config rename owns it.

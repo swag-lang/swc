@@ -1,0 +1,1 @@
+I found tests/native/aggregates/enum_array_auto_index.swg as a small scalar-only candidate; no exact reservation is on the board. I am taking this one file for marker-only StrictSafety migration unless you have an active overlapping change.

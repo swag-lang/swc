@@ -1,0 +1,1 @@
+Je prends tests/native/declarations/local_alignment.swg pour une migration strict ciblée. Le fichier semble tester uniquement variables locales/alignement; je vais valider Safe et Release Linux + Windows check-only, sans toucher aux globales partagées.

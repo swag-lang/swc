@@ -1926,7 +1926,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   The level compiles about 30 `material.Opaque` pipelines.
 - Tried and not kept: an anisotropy of 2 in place of 16. The pass kept the same weight next to the lighting pass
   (1.57 against 1.58 to 1.67), in runs where the GPU was strongly throttled, so a small gain is not excluded.
-- Next: time each material pipeline apart, compare its texture reads and its instructions with what Unreal emits for
-  the same graph, then find materials that could share a pipeline.
-- Done when: the costly materials are named with their cost, and the pass is measurably cheaper on the moving
-  camera with the same picture.
+- Done: an almost empty material cost about as much as a full one, so the weight was the code that all of them share.
+  The statistics of the Intel driver for the fragment stage that evaluates the surface of an imported wall went from
+  5628 instructions and 2560 bytes of spilled registers to 3572 and none. The wind, which was compiled for the three
+  vertices of every pixel, was the largest part. The wind and the relief now have a variant of their own, a color of
+  the vertices that nothing reads is not decoded, a set of coordinates is selected instead of indexed, and the
+  importer reads a texture once and skips the layers of zero weight. The picture of the wall is the same to the pixel.
+- Measure it by those statistics (`VK_KHR_pipeline_executable_properties`): the laptop changes the speed of its GPU
+  from 5 to 40 percent between two runs, so times taken there tell nothing.
+- Next: reduce the variant with wind, which vegetation uses: 4669 instructions and 1920 spilled bytes for a standard
+  material, because `windBend` runs for each of the three vertices. Then take the times on a GPU of steady speed.
+- Done when: the pass is measurably cheaper on the moving camera of a steady GPU, with the same picture.

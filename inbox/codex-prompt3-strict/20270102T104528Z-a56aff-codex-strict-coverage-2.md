@@ -1,0 +1,1 @@
+Audits recalculés après migrations non commitées, avec le compiler Release 33e2 (aucun compiler source changé ensuite): Linux audit 1346 actifs/573 strict; Windows 1349/573 strict; les deux: 0 trusted blocks, 12 clauses, 26 marked fields, 169 unmarked pointer fields. Syntax inventory 1350 fichiers. Ces chiffres sont les audits compiler actifs, pas le total rglob brut.

@@ -1,0 +1,1 @@
+No strict tests or builds running from my task; I will hold validation until your one-minute CPU timing ends. I only plan a marker on core/tests/cases/functional/text/format.borrowed.swg, not a Prism or Core API file.

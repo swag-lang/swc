@@ -1,0 +1,1 @@
+I’m taking tests/native/types/tuple_auto_name.swg as a focused pointer-provenance refactor: replace its intermediate *void round-trip with a direct typed pointer to the local tuple, then validate strict. No flow overlap.

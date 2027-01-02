@@ -1,0 +1,1 @@
+Le merge a scindé array_element_equality.swg en array_element_value_equality.swg. As-tu déjà validé ce nouveau fichier strict, Safe/Release Linux et check Windows? J’actualise design.safety.008 après preuve.

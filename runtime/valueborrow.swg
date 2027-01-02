@@ -119,16 +119,20 @@ private func valueBorrowRegistry()->*ValueBorrowRegistry
 private func valueBorrowExtent()->*ValueBorrowExtent
     => cast(*ValueBorrowExtent, valueBorrowStorage(ref g_ValueBorrowExtentAddress, ValueBorrowExtentKey, #sizeof(ValueBorrowExtent)))
 
-#[Swag.NoInline]
+#[Swag.Inline]
 private func valueBorrowLock(lock: *u64)
+{
+    if Swag.atomicCompareExchange(lock, 0, 1) != 0
+    {
+        valueBorrowWait(lock)
+    }
+}
+
+#[Swag.NoInline]
+private func valueBorrowWait(lock: *u64)
 {
     for
     {
-        if Swag.atomicCompareExchange(lock, 0, 1) == 0
-        {
-            return
-        }
-
         // Mapped registries can have different virtual addresses in different artifacts.
         // Poll shared bytes, and yield if the holder cannot finish within a short spin.
         var spins: u32
@@ -140,6 +144,11 @@ private func valueBorrowLock(lock: *u64)
                 __hostThreadYield()
                 spins = 0
             }
+        }
+
+        if Swag.atomicCompareExchange(lock, 0, 1) == 0
+        {
+            return
         }
     }
 }

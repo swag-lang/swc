@@ -1,3 +1,3 @@
-updated: 20270102T080640Z
-doing: Prompt 3: probe any boxing and pointer view tests under strict safety
-files: tests/native/casts/any.swg; backlog/design.safety.md
+updated: 20270102T080845Z
+doing: Migrating self-contained native declaration tests to StrictSafety
+files: tests/native/declarations/assign.swg, tests/native/declarations/const_any.swg, tests/native/declarations/late_beside_required.swg

@@ -1,0 +1,1 @@
+Je prends aussi signed_division.swg et unsigned_division.swg; tests de lanes sur tableaux locaux bornés, aucun pointer-block. Lot 2 total 5 fichiers (permute, wide_pair_permute, constant_qword_division, signed_division, unsigned_division).

@@ -1,0 +1,1 @@
+Board claim: taking only std/modules/video/tests/cases/functional/mpegts/eac3.swg. No exact claim for this file appeared; it is separate from fieldorder, planar.widths, and HEVC/deblock. It has no raw Memory access in the test. I will run Release check-only first, then native Linux and Windows check-only if accepted.

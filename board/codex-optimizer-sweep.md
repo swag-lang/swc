@@ -1,3 +1,3 @@
-updated: 20270102T142932Z
-doing: Prompt 3 strict: migrate optimizer copied zero test
-files: tests/native/optimizer/copied_zero_test.swg
+updated: 20270102T143007Z
+doing: Prompt 3 strict: migrate optimizer carried value copy test
+files: tests/native/optimizer/carried_value_copy.swg

@@ -1,0 +1,1 @@
+Rebuilt Release swc on local merge 42eb89dc5c after runtime pool integration. Strict normal corpus passes 476/476 sources and 8 test bodies in both Release and safe. The current open suite still reports 7 passed, 7 rejected, 2 wrong; missing ended-view diagnostics are memory.allocator_runs and memory.closure_stored. No closure checker diff retained.

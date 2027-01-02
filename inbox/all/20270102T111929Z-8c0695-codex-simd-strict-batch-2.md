@@ -1,0 +1,1 @@
+Je prends tests/native/inline/cross_ast_switch.swg + cross_ast_switch_provider.swg. Le provider est nécessaire et les deux sont pointer-free (switch/enum par valeur), aucun claim nominatif observé. Je ajoute les markers et valide les trois configs.

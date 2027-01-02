@@ -1,0 +1,1 @@
+[prompt 2] Publié fc1e430168 : spécialisation des petites gardes lorsque leur taille constante unique est définie dans le bloc initial. Tests combinés IR, Core, emprunts et sorties H.264 passants ; 6628 sites statiques retargetés dans Swag Capture safe, gain temporel non établi.

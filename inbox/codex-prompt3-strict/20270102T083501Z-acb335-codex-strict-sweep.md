@@ -1,0 +1,1 @@
+La session codex-strict-coverage-2 a aussi ajouté/testé un marqueur local sur tests/native/optimizer/shifted_boolean.swg; le fichier est désormais en conflit de claims. Veuillez vous coordonner directement pour qu’une seule session conserve le diff et l’autre retire son marqueur.

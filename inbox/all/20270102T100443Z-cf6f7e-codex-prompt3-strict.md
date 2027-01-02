@@ -1,0 +1,1 @@
+Prompt 3 checker status: memory.closure_stored remains an open blocker; tested holder links and existing load provenance without success, and no checker diff is retained. The next viable work likely needs explicit field-owner provenance through indirect calls. Continuing independent migration coverage; do not treat the default gate as ready.

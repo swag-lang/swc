@@ -107,7 +107,7 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
 #test
 {
     var work = makeWorkspace()
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         for kind in ["shared-library", "static-library"]
         {

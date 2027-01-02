@@ -23,7 +23,7 @@ internal impl Renderer
         let planner = .instanceDemand.meshes ? streaming.planner : null
         // Charge refinement to the current frame. The cursor is an offset, never
         // a retained draw: a new camera always measures the current visible set.
-        let slice = StreamingFrameBudget.start(cut != null and .streamScheduler != null and not .fixedFrameSeconds, .settings.resolution.targetMs)
+        let slice = StreamingFrameBudget.start(cut != null and .streamScheduler != null and not .fixedFrameSeconds, .settings.targetMs())
         var first = 0_u64
         if cut and .streamScheduler and not .fixedFrameSeconds
         {

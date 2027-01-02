@@ -703,7 +703,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   native Release MCP, close stdin after 75–105 s of fixed-camera statistics.
   Repeated runs ended with `error: value is null` and exit code 0xffffffff,
   even when the main surface was destroyed and pumped before returning from
-  the server. That experiment was removed. Two devmode runs exited cleanly
+  the server. That experiment was removed. Two safe runs exited cleanly
   at 52 and 107 s, the latter still missing 793 visible meshes. Locate the failing drop with source positions enabled
   under equivalent residency and cover closing both during and after cooking.
 - Next: measure with more cold openings whether the meshes of the partial scene, which cook during

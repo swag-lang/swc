@@ -120,7 +120,7 @@ internal impl ImageStreaming
     {
         let capped = .uploads.device != null
         var pendingBytes = 0_u64
-        var retiredMasks: Array!{u32}
+        var retiredImages: Array!{u32}
         .cookRetries.clear()
         .keys.clear()
         for index in .active.items
@@ -181,26 +181,26 @@ internal impl ImageStreaming
                     {
                         image.retryBytes = 0
                         image.stage = .Failed
-                        if image.decodedMask
+                        if image.decodedImage
                         {
                             image.stage = .Idle
                             image.demand = UnseenDemand
                             image.coverage = 0
-                            retiredMasks.add(index)
+                            retiredImages.add(index)
                         }
                     }
                 }
 
             case .WaitingCook:
-                if let source = image.pendingMask
+                if let source = image.pendingImage
                 {
                     let pixels = source.scene.hasValue() ? ref source.scene.get()!.images[source.index] : ref source.image
                     let count = cast(u64, pixels.width) * cast(u64, pixels.height)
-                    let bytes = Cook.addWorkingBytes(0, count, 32)
+                    let bytes = Cook.addWorkingBytes(0, count, source.color and source.data ? 48 : 32)
                     let memory = Cook.reserveProcessCookMemory(bytes, .decodeBudget, .Textures)
                     if memory.hasValue()
                     {
-                        .queueDecodedMask(image, source, memory)
+                        .queueDecodedImage(image, source, memory)
                     }
                     else
                     {
@@ -223,12 +223,12 @@ internal impl ImageStreaming
             }
         }
 
-        for index in retiredMasks
+        for index in retiredImages
         {
             .active.remove(index)
             .imageCount -= 1
         }
-        if not retiredMasks.isEmpty() and .active.items.isEmpty()
+        if not retiredImages.isEmpty() and .active.items.isEmpty()
         {
             .loader.setStagingReuse(false)
         }
@@ -890,10 +890,10 @@ internal impl ImageStreaming
             return
         }
 
-        // A decoded mask is delivered as a whole image and has no mip-demand
+        // A decoded image is delivered as a whole image and has no mip-demand
         // decisions. Avoid scanning every vertex for UV density just for it.
         var fileBacked = false
-        for index in imageFirst until .images.count where .images[index].stage != .Idle and not .images[index].decodedMask
+        for index in imageFirst until .images.count where .images[index].stage != .Idle and not .images[index].decodedImage
         {
             fileBacked = true
             break

@@ -45,7 +45,7 @@ impl Information
         appendField(text, "Host OS", systemName(#os))
         appendField(text, "Host CPU", "x64")
         appendField(text, "Native target", Format.toString("% / x86_64", systemName(options.os)))
-        appendField(text, "Build configurations", "devmode|release|release-safe")
+        appendField(text, "Build configurations", "safe|release")
         appendField(text, "Source files", ".swg (module source), .swgs (runnable script)")
         appendField(text, "Linker", "integrated; it needs no tool and no library of the system")
     }

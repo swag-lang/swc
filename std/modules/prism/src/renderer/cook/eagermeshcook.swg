@@ -38,8 +38,13 @@ impl EagerMeshCook
         return builder.finish()
     }
 
-    mtd publish(context: *Streaming.DecodeContext, cook: MeshCook, cache: *Cook.Cache)->bool
+    mtd publish(context: *Streaming.DecodeContext, cook: MeshCook, cache: *Cook.Cache)->bool fail
     {
+        if Swag.jit()
+        {
+            fail Errors.UnsupportedFormatError{"asynchronous mesh cooking is unavailable during compile-time execution"}
+        }
+
         if context.isCancelled() or not MeshPageCook.supports(ref .primitive)
         {
             return false
@@ -317,7 +322,7 @@ impl MeshStreaming
                                             defer Memory.delete(source)
                                             reportViewActivity(activity, .Meshes, generation: generation)
                                             reportViewCook(activity, .Meshes, .Started, generation: generation)
-                                            let published = source.publish(context, cook, cache)
+                                            let published = try source.publish(context, cook, cache)
                                             reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled :
                                                                              published ? .Finished : .Failed, generation: generation)
                                         }}

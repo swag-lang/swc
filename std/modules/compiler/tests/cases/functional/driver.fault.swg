@@ -17,6 +17,7 @@ const Message = "error[safety_err_runtime]: value is null"
     work.add("a.swgs", """
 
         struct Pair { x, y: s32 }
+        #[Swag.NoInline]
         func read(p: *Pair)->s32
         {
         return p.y
@@ -31,7 +32,7 @@ const Message = "error[safety_err_runtime]: value is null"
         """)
     work.add("compiler", "1")
     work.keepIn("cache")
-    let expected = Format.toString("before\na.swgs:5:1-7: %\n    return p.y\nexit 5\n", Message)
+    let expected = Format.toString("before\na.swgs:6:1-7: %\n    return p.y\nexit 5\n", Message)
     work.require("a.swgs", expected)
 
     // The code that was kept tells the same, and the process goes on.

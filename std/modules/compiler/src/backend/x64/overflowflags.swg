@@ -221,12 +221,6 @@ private impl OverflowFlags
                 continue
             }
 
-            // Only an unsigned sum has a narrow checked encoding.
-            if compare.type < .I32 and isSigned
-            {
-                continue
-            }
-
             let from  = .body().indexOf(sum)
             let other = result == less ? more : less
             if sum.flags & .ImmB

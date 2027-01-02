@@ -19,7 +19,7 @@ func updatePackage(release: *const Release, application: string)->maybe *const R
         const Extension = ".tar.gz"
     }
 
-    let suffix = #cfg == "devmode" ? "-devmode" : ""
+    let suffix = #cfg == "safe" ? "-safe" : ""
     var name   = Format.toString("%-%-%-x86_64", application, release.version, System)
     name += suffix
     name += Extension

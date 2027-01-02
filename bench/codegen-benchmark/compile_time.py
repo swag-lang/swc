@@ -98,7 +98,7 @@ def large_file(swc, work, env, trace=None):
     build = swag_module(swc, work, 'gen', work / 'gen.swg', env)
 
     print(f'\none file of {FUNCTIONS} functions\tseconds')
-    for label, command in (('swc devmode', build + ['devmode']), ('swc release', build + ['release']),
+    for label, command in (('swc safe', build + ['safe']), ('swc release', build + ['release']),
                            ('swc release -j 1', build + ['release', '-j', '1'])):
         row(label, best(command, work, env, clear, trace, label))
 

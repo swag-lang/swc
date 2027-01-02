@@ -140,8 +140,8 @@ let image = cpu.surfaceImage()
 Testing.assertImageGolden(ref image, "toolbar.enabled")
 ```
 
-Golden references are created and compared only in Release. DevMode rejects
-golden operations, and a DevMode `full` campaign excludes golden-tagged tests,
+Golden references are created and compared only in Release. Safe rejects
+golden operations, and a Safe `full` campaign excludes golden-tagged tests,
 so safety and functional runs do not compare images against Release output. A
 Release mismatch fails and writes `toolbar.enabled.actual.png`.
 After reviewing both images, `python tools/tool.py goldens accept` promotes pending snapshots.

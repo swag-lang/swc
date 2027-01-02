@@ -3,7 +3,7 @@
 // Checks a programmer invariant and stops execution when it is false.
 //
 // Assertions are controlled by [[Swag.SafetyWhat.Assert]] in [[Swag.Build.Config.safetyGuards]]
-// and by [[Swag.Safety]] overrides. The devmode and release-safe presets enable them by default.
+// and by [[Swag.Safety]] overrides. The safe preset enables them by default.
 // Ordinary 'swc test' enables them in every preset. 'swc test --delivery' follows the build's
 // assertion policy, so release leaves them off by default. Local [[Swag.Safety]] overrides apply in all modes.
 // Disabled assertions emit no code and evaluate none of their arguments; their arguments

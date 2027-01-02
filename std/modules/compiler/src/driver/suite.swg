@@ -336,8 +336,8 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
 
         lowered = lowerSources(sources.toSlice(), {
             safety: safetyOf(options.configuration, true),
-            isDevmode: options.configuration != .Release,
-            contractsFloats: contractsFloats(options.configuration),
+            isChecked: options.configuration != .Release,
+            contractsFloats: true,
             showsVariables: options.hasDebugInfo,
             configuration: configurationName(options.configuration),
             tags: options.tags.toSlice(),
@@ -646,10 +646,10 @@ private func runFile(options: *const Options, sources: [..] const LoweringSource
     let choices = ProgramOptions{
         lowering: {
             safety: safetyOf(options.configuration, isTest),
-            isDevmode: options.configuration != .Release,
+            isChecked: options.configuration != .Release,
             configuration: configurationName(options.configuration),
             tags: options.tags.toSlice(),
-            contractsFloats: contractsFloats(options.configuration),
+            contractsFloats: true,
             showsVariables: options.hasDebugInfo,
             modules: modules},
         level: options.optimizationLevel(),

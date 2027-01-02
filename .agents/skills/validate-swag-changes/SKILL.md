@@ -1,6 +1,6 @@
 ---
 name: validate-swag-changes
-description: Select, run, and report the smallest sufficient builds and tests for a Swag repository change. Use whenever planning validation, compiling swc, choosing devmode/release configurations, deciding whether dedicated debug-information tests need --debug, selecting compiler suites or bin module/application tests, focusing #test execution by source file or tag, choosing concrete consumers, reviewing text or image goldens, or deciding whether a broad repository campaign is justified.
+description: Select, run, and report the smallest sufficient builds and tests for a Swag repository change. Use whenever planning validation, compiling swc, choosing safe/release configurations, deciding whether dedicated debug-information tests need --debug, selecting compiler suites or bin module/application tests, focusing #test execution by source file or tag, choosing concrete consumers, reviewing text or image goldens, or deciding whether a broad repository campaign is justified.
 ---
 
 # Validate Swag Changes
@@ -31,18 +31,18 @@ default output paths before launching a temporary reproducer.
 
 Inspect the final diff and decide, in order:
 
-1. Which compiler executable must drive validation: the devmode `swc`, the release one, or both.
-2. Which compiled-program configuration can execute the changed path. Choose `devmode`, `release`,
-   `release-safe`, or a justified combination. Select `--debug` independently for a dedicated
+1. Which compiler executable must drive validation: the checked `swc`, the release one, or both.
+2. Which compiled-program configuration can execute the changed path. Choose `safe`, `release`,
+   or both. Select `--debug` independently for a dedicated
    debug-information test.
 3. Which smallest behavioral boundary observes the change: one test file of the compiler module, compiler source
    file, module test file, application consumer, smoke, generated diff, or golden.
 
-`dm` chooses the devmode `swc`. `-bc release` chooses the configuration of the
+`safe`, after a command of `tool.py`, chooses the checked `swc`. `-bc release` chooses the configuration of the
 Swag program the compiler builds. Routine validation in the Swag workspaces uses the release `swc`
 and explicitly selects the Release program configuration. The release campaign also
 uses the Release compiler. A local Windows session checks only what Windows alone can prove, in
-`release`, and a Linux session runs the rest, the `devmode` functional tests included. See [Prompt 9](../../../backlog/repo.prompts.md#9-official-release-release).
+`release`, and a Linux session runs the rest, the `safe` functional tests included. See [Prompt 9](../../../backlog/repo.prompts.md#9-official-release-release).
 
 Cloud and sandbox Linux sessions use the same commands (see "Cloud and sandbox sessions" in
 `tools/README.md`): build with `g++-14`, install `libegl1`, run `python3 tools/tool.py linux-tests`. The runner
@@ -57,7 +57,7 @@ can reach it.
 
 - Use the release `swc` by default for builds and tests in the Swag workspaces. Select the compiled program
   configuration separately with `-bc` or `--configuration`.
-- Use the devmode `swc` (`dm`) when debugging compiler problems, including compiler
+- Use the checked `swc` (`safe`) when debugging compiler problems, including compiler
   source changes that need its assertions and safety guards. For Release-only failures, or shipped compiler
   time, memory and size, use the release one. `python tools/tool.py swc` builds both.
 - Treat a new possible deadlock, race, use-after-lifetime, or timing-dependent ordering as an
@@ -72,9 +72,8 @@ The registered presets are the contract:
 
 | Configuration | Relevant properties | Select it for |
 | --- | --- | --- |
-| `devmode` | Faster compilation with runtime safety and static sanity checks. Allocator safety and diagnostics capabilities are enabled by default. | Focused diagnosis with runtime guards |
+| `safe` | Full optimization with runtime safety and static sanity checks, and error stack traces. Allocator safety and diagnostics capabilities are enabled by default. NaN and infinity keep their meaning. | Default compiler preset, guarded diagnosis and delivery |
 | `release` | Full optimization, static sanity checks, and aggressive floating-point assumptions. Runtime guards and allocator capabilities are off by default. | Repository health and routine workspace validation |
-| `release-safe` | Full optimization with runtime safety and static sanity checks. Allocator safety and diagnostics capabilities are enabled by default. NaN and infinity keep their meaning. | Default compiler preset and guarded delivery |
 
 Ordinary `swc test` enables `.Assert` by default in every preset. `swc test --delivery` runs
 selected tests from a native executable with the build's safety and optimization settings. The
@@ -89,16 +88,16 @@ whole language suite merely to keep debug-information generation exercised.
 
 Apply these reductions:
 
-- Start with `release` when the code path exists in every preset. Compare with `devmode`
+- Start with `release` when the code path exists in every preset. Compare with `safe`
   on the smallest reproducer when the failure may depend on the Release program configuration.
+  `--optim-level 1` compiles faster when the run time of the program does not matter.
 - For an optimization or micro-pass change, use `release` when it executes the pass. Add
   another preset only when it exercises a distinct relevant path.
-- For runtime safety guards use `devmode`, or `release-safe` to exercise full optimization with the
-  guards still enabled.
+- For runtime safety guards use `safe`.
 - For static sanity analysis, one representative configuration is enough unless the rule reads a
   configuration value or interacts with optimized lowering.
 - For allocator behavior exposed through an explicit build setting or tag, enable that setting in
-  the focused allocator test; use `devmode` for the normal guarded allocator path.
+  the focused allocator test; use `safe` for the normal guarded allocator path.
 - Add a second configuration only for an actual semantic branch, preset difference, or known
   configuration-sensitive regression. `--all-cfg` is not a confidence shortcut.
 
@@ -236,8 +235,8 @@ compiles the whole owning module and executes only `#test` functions whose sourc
 Repeat it to select a union:
 
 ```text
-python tools/tool.py std dm test gui --test-file htmlview.swg
-python tools/tool.py std dm test gui --test-file htmlview.swg --test-file markdownview.swg
+python tools/tool.py std safe test gui --test-file htmlview.swg
+python tools/tool.py std safe test gui --test-file htmlview.swg --test-file markdownview.swg
 python tools/tool.py apps test swagscope --test-file cases/functional/viewers/video/video.swg
 ```
 

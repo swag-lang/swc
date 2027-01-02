@@ -1129,7 +1129,7 @@
                 {
                     Swag.print("release\\n")
                 }
-                else if #cfg == "devmode"
+                else if #cfg == "safe"
                 {
                     Swag.print("other\\n")
                 }

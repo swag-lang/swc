@@ -324,7 +324,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   `TRANSFER_SRC` is supported), since a streamed BC7 texture copies its resident levels into
   the next allocation; the thread backend of `FileSource` kept one completion queue per lane,
   so two owners posting before a drain sent the first's reads to the second's queue; and the
-  runtime's `helpUntil` before the pool started computed an underflowed home list (a devmode
+  runtime's `helpUntil` before the pool started computed an underflowed home list (a safe
   panic). Tests: `assets` `functional/pack/pack.swg` (round trip through the loader, chunk
   layout and reads across chunk boundaries, damaged chunk, cut pack, damaged index, newer
   version, short prefix, not a pack, file save and replace, reserved codec) and the two-queue
@@ -1288,7 +1288,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   page storage before pack compression. On Prism's software sampler with a 16:1 footprint at
   seams and corners, the largest RGBA vector error against the full image was 0.15428, 0.00000170
   and 0.00000188 respectively. The default gutter is eight texels.
-- Validation: 71 tests passed in both Release and DevMode, and seven through Vulkan validation.
+- Validation: 71 tests passed in both Release and Safe, and seven through Vulkan validation.
   llvmpipe returned the same samples at 1× and 16×, so the gutter decision uses the software
   sampler measurements. Hardware anisotropy remains to be measured with renderer page demand.
 - Related: std.prism.streaming.002, std.prism.streaming.018, std.prism.streaming.019,
@@ -1670,10 +1670,17 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   A cold Swag Scope run on the isolated Electric Dreams rotten stump reserved up to
   2.64 GiB across cooks. Two visible textures waited. All twelve images settled
   at 240 MiB on the GPU. Device residency does not measure CPU scratch.
+- Evidence: an already decoded mask reserves 32 bytes per pixel as one workspace before
+  admission. If even one workspace cannot fit the configured or host budget, its placeholder
+  stays pending indefinitely. A borrowed `Renderer.upload` additionally needs an owned pixel
+  snapshot and fails if that cannot be reserved; `uploadOwned` and views retain their scene.
 - Next: Trace live allocations through source staging, decoder, conversion, filtering,
   block encoder and asynchronous pack publication. Separate borrowed ranges from copies.
   Use the peak of overlapping phases for each path. Transfer the remaining charge to
   queued writers and release scratch promptly. Keep bounded coarse previews and retries.
+  Make decoded mask filtering and delivery incremental so at least one cook can advance
+  with a smaller working set, without executing any cook on the caller. Admit all cooks that
+  fit concurrently; a temporary shortage must not force synchronous work or permanent waiting.
 - Done when: Compare measured and reserved peaks, admission waits, frame p99 and time to
   first preview and final mip on 4K and 8K inputs including masks, normals and split
   chains. Preserve output bytes and enforce the process budget under concurrent cooks.

@@ -56,7 +56,7 @@ private const Source = """
     work.add("f.swg", Source)
     for engine in ["jit", "native"]
     {
-        for configuration in ["devmode", "release"]
+        for configuration in ["safe", "release"]
         {
             let actual = work.run(Format.toString("test -f f.swg -od out --engine % -bc %", engine, configuration))
             requirePart(actual, "true value is null 5:28\ntrue memory access violation 8\ntrue 5\n")
@@ -76,7 +76,7 @@ private const Source = """
         #test { Swag.print("tests\\n") }
 
         """)
-    let built = work.run("build -f f.swg -ak test -od out")
+    let built = work.run("build -f f.swg -ak test -od out -O 1")     // Only then is the fault of `#premain` located.
     requirePart(built, "exit 0\n")
     let path  = Path.combine(work.directory, "out/f.test")
     let alone = expect Env.runProcess(path)

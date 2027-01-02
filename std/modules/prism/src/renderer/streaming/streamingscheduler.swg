@@ -96,7 +96,7 @@ impl StreamingFrameBudget
     // streaming takes the same share of a frame of any length, so the time it adds cannot feed itself.
     func paceOf(lastMs, targetMs: f64)->f64
     {
-        let target = targetMs > 0 and Math.isFinite(targetMs) ? targetMs : ResolutionSettings{}.targetMs
+        let target = targetMs > 0 and Math.isFinite(targetMs) ? targetMs : RenderSettings.DefaultTargetMs
         return Math.isFinite(lastMs) ? Math.max(lastMs / target, 1) : 1
     }
 
@@ -108,7 +108,7 @@ impl StreamingFrameBudget
     func start(limited: bool, targetMs: f32, pace: f64 = 1)->StreamingFrameBudget
     {
         var result: #returntype
-        let frameMs = targetMs > 0 and Math.isFinite(targetMs) ? targetMs : ResolutionSettings{}.targetMs
+        let frameMs = targetMs > 0 and Math.isFinite(targetMs) ? targetMs : RenderSettings.DefaultTargetMs
         result.frameNs = cast(f64, frameMs) * 1_000_000
         result.gpuNs   = result.frameNs * GpuFrameShare
         result.pace    = pace

@@ -17,6 +17,39 @@ using Core
     scene.materials[0].alphaMode = .Mask
     scene.materials[0].alphaCutoff = 0.75
     var renderer = expect Renderer.create(gpu)
+    requireError(try renderer.upload(ref scene), Errors.UnsupportedFormatError,
+                 message: "asynchronous image preparation is unavailable during compile-time execution")
+}
+
+// An owned ordinary image also needs a worker for its mip chain.
+#test
+{
+    if not Swag.jit()
+    {
+        return
+    }
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    var renderer = expect Renderer.create(gpu)
+    requireError(try renderer.uploadOwned(#move scene), Errors.UnsupportedFormatError)
+}
+
+// Borrowed ordinary images cannot cook on the caller either.
+#test
+{
+    if not Swag.jit()
+    {
+        return
+    }
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    var renderer = expect Renderer.create(gpu)
     requireError(try renderer.upload(ref scene), Errors.UnsupportedFormatError)
 }
 

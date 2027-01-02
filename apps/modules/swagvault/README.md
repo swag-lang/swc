@@ -14,7 +14,7 @@ python tools/tool.py apps test swagvault
 python tools/tool.py apps smoke swagvault
 ```
 
-Add `dm` to debug compiler problems. Add `-bc release` after the application name to select the
+Add `safe` to debug compiler problems. Add `-bc release` after the application name to select the
 Release program configuration. The application tool builds and places runtime dependencies before
 launching the program; use it when running from a checkout.
 
@@ -112,7 +112,7 @@ integration.session`; it never locks or suspends the host session.
 ## Privileged integration
 
 ```text
-python tools/tool.py vault dm
+python tools/tool.py vault safe
 ```
 
 This explicit tool builds the `vault.integration` variant in the Release program configuration,

@@ -222,14 +222,14 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
 
     let reference = referenceFence(gpu)
 
-    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
+    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false})
     let upscaled = renderFence(gpu, ref temporal, Frames)
     Swag.require(temporal.renderScale() == 0.5 and temporal.temporal.width == Width / 2)
 
-    var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial})
+    var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false, upscaling: .Spatial})
     let single  = renderFence(gpu, ref spatial, Frames)
 
-    var sharpened = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, sharpness: 0.5})
+    var sharpened = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false, sharpness: 0.5})
     let sharp     = renderFence(gpu, ref sharpened, Frames)
 
     let temporalError = meanDistance(ref upscaled, ref reference)
@@ -256,7 +256,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
 
     let reference = referenceFence(gpu)
 
-    var moving = upscalingRenderer(gpu, {maxScale: 1, minScale: 0.25})
+    var moving = upscalingRenderer(gpu, {maxScale: 1, minScale: 0.25, dynamic: false})
     let fence  = uploadFence(ref moving)
     let scales: [4] f32 = [0.5, 0.75, 0.6, 0.8]
     var image:  Pixel.Image
@@ -287,10 +287,10 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
 
     let reference = referenceFence(gpu, ThinBars)
 
-    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
+    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false})
     let upscaled = renderFence(gpu, ref temporal, Frames, ThinBars)
 
-    var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial})
+    var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false, upscaling: .Spatial})
     let single  = renderFence(gpu, ref spatial, Frames, ThinBars)
 
     let temporalError = meanDistance(ref upscaled, ref reference)
@@ -317,7 +317,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     bare.hideBars()
     let reference = drawFence(gpu, ref native, ref bare, Frames, 2)
 
-    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
+    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false})
     var fence    = uploadFence(ref temporal, ThinBars)
     let before   = drawFence(gpu, ref temporal, ref fence, Frames)
     fence.hideBars()
@@ -339,7 +339,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
         return
     }
 
-    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
+    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false})
     var fence    = uploadFence(ref temporal)
     discard drawFence(gpu, ref temporal, ref fence, Frames)
     fence.hideBars()
@@ -368,10 +368,10 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
 
     let reference = referenceFence(gpu, ThinBars, Slant)
 
-    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
+    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false})
     let upscaled = renderFence(gpu, ref temporal, Frames, ThinBars, 1, Slant)
 
-    var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial})
+    var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false, upscaling: .Spatial})
     let single  = renderFence(gpu, ref spatial, Frames, ThinBars, 1, Slant)
 
     let temporalError = meanDistance(ref upscaled, ref reference)
@@ -420,7 +420,7 @@ func slideBars(gpu: IDevice, renderer: *Renderer, fence: *Fence)->Pixel.Image
     resting.world.extract(ref resting.scene)
     let reference = drawFence(gpu, ref native, ref resting, Frames, 2)
 
-    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
+    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false})
     var fence    = uploadFence(ref temporal)
     discard drawFence(gpu, ref temporal, ref fence, Frames)
     var moving: Pixel.Image
@@ -555,11 +555,11 @@ func renderMonitor(gpu: IDevice, renderer: *Renderer, settings: RenderSettings, 
     settings.screenSpace.antiAliasing.enabled = false
     let reference = renderMonitor(gpu, ref native, settings, frames, 2)
 
-    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
+    var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false})
     settings = temporal.settings
     let upscaled = renderMonitor(gpu, ref temporal, settings, frames)
 
-    var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial})
+    var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, dynamic: false, upscaling: .Spatial})
     settings = spatial.settings
     let single = renderMonitor(gpu, ref spatial, settings, frames)
 
@@ -622,7 +622,7 @@ func turningFenceError(gpu: IDevice, scale, degreesPerFrame: f32)->f32 fail
     var temporal = try Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
     temporal.settings = {toneMapper: .PbrNeutral, samples: 1, shadows: {enabled: false},
                          solarSky: {enabled: false}, environmentIntensity: 0,
-                         resolution: {maxPixels: 0, maxScale: scale, minScale: 0.25}}
+                         resolution: {maxPixels: 0, maxScale: scale, minScale: 0.25, dynamic: false}}
     temporal.settings.screenSpace.enabled = true
     temporal.settings.screenSpace.antiAliasing.enabled = true
     temporal.settings.screenSpace.occlusion.enabled = false

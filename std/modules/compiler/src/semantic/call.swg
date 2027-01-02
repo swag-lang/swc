@@ -1009,7 +1009,7 @@ private func fitsRegister(size: u64)->bool => size != 0 and size <= 8 and size &
 // Returns whether a parameter of a type is a struct or a closure that the caller lends.
 //
 // Nothing can write to it before the call ends: a program that does is wrong, and a check finds that in
-// its `devmode` configuration. No function needs a copy of it.
+// its `safe` configuration. No function needs a copy of it.
 func isLentStruct(program: *Program, type: TypeId)->bool
 {
     let kind = program.types.kindOf(type)

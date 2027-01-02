@@ -311,6 +311,10 @@ impl View
 
     // Hands `scene` to the view's thread, which uploads it before the next frame.
     //
+    // Decoded images use neutral textures until background preparation finishes. When texture
+    // cooking is enabled, that preparation includes their mip chains.
+    // File-backed images stream their levels as the view needs them.
+    //
     // Expires the view's picking snapshots and pending picks for the previous scene.
     mtd setScene(scene: #move Scene)
         where ends any Scene

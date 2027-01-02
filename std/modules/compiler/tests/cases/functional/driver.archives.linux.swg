@@ -57,7 +57,7 @@ const Consumer = """
         let source = Format.toString("use%.swg", i)
         work.add(source, Format.toString(Consumer, file))
         work.require(Format.toString("build -f provider.swg -ak % -od . -s", kind), "exit 0\n")
-        for configuration in ["devmode", "release"]
+        for configuration in ["safe", "release"]
         {
             work.require(Format.toString("run -f % -bc % -od out -s", source, configuration), "834\nexit 0\n")
             let tested = work.run(Format.toString("test -f % -bc % -od out -s", source, configuration))
@@ -142,7 +142,7 @@ const Consumer = """
     {
         let kind = i ? "object" : "static-library"
         work.add("use.swg", Format.toString("#[Swag.Foreign(\"provider\", link: \"%\", callconv: .C)]\nfunc count()->s32\n#main { Swag.print(count(), \"\\n\") }\n", file))
-        for configuration in ["devmode", "release"]
+        for configuration in ["safe", "release"]
         {
             work.require(Format.toString("build -f provider.swg -ak % -bc % -od . -s", kind, configuration), "exit 0\n")
             work.require(Format.toString("build -f use.swg -bc % -od out -s", configuration), "exit 0\n")

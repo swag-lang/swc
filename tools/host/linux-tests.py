@@ -182,7 +182,7 @@ def main():
     parser.add_argument('suite', choices=SUITES)
     parser.add_argument('--compiler', type=Path, help='Linux compiler executable (default: the release swc of this checkout)')
     parser.add_argument('--execution', choices=('both', 'jit', 'native'))
-    parser.add_argument('--build-cfg', choices=('devmode', 'release', 'release-safe'), default='devmode')
+    parser.add_argument('--build-cfg', choices=('safe', 'release'), default='safe')
     parser.add_argument('--file-filter', help='select standalone compiler source inputs')
     parser.add_argument('--module', help='select one workspace module')
     parser.add_argument('--test-file', action='append', default=[])

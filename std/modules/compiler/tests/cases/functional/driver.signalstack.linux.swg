@@ -63,7 +63,7 @@ private const Source = """
 {
     var work: DriverWorkspace
     work.add("s.swg", Source)
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         let actual = work.run(Format.toString("run -f s.swg -od out --engine jit -bc %", configuration))
         requirePart(actual, "sum 150 1000\n")

@@ -7,6 +7,163 @@ impl Renderer
     mtd testStreamingOverlap()->bool => .streamingAllowsOverlap(ref .settings)
 }
 
+// Disabling cooking keeps the source image as level zero and reports no cook,
+// while its pixel conversion still happens away from upload.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    let expected = scene.images[0].flipped()
+    var activity: ViewActivityLog
+    var renderer = expect Renderer.create(gpu, {cook: {enabled: false}})
+    renderer.activity = ref activity
+    expect renderer.upload(ref scene)
+    let streams = unwrap renderer.imageStreaming
+    Swag.require(streams.images[0].stage == .WaitingCook and renderer.isImagePlaceholder(renderer.colorEntries[0]))
+    let workspace = Cook.addWorkingBytes(0, cast(u64, expected.width) * cast(u64, expected.height), 32)
+    Threading.waitUntil("the uncooked image workspace is available", func|workspace|()->bool
+                        => Cook.availableCookMemory(Cook.DefaultMemoryBudget, .Textures) >= workspace)
+    streams.readDeliveries()
+    let request = streams.images[0].whole
+    var delivered: Array!{Streaming.Request}
+    Threading.waitUntil("the uncooked image is ready", func|streams, request, delivered = ref delivered|()->bool
+    {
+        streams.loader.pump(delivered)
+        return streams.loader.state(request) == .Ready
+    })
+    let bytes = streams.loader.data(request)
+    let head = readLevelsHeader(bytes)
+    Swag.require(head.levels == 0 and bytes[#sizeof(StreamedLevels) until] == expected.pixels.toSlice())
+    Swag.require(activity.cooks[cast(u32, ViewCook.Textures)].queued == 0)
+    Swag.require(activity.cooks[cast(u32, ViewCook.Textures)].cooked == 0)
+    Threading.waitUntil("the uncooked image is published", func|renderer = ref renderer, streams|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return streams.images[0].stage == .Idle
+    })
+    Swag.require(not renderer.isImagePlaceholder(renderer.colorEntries[0]))
+}
+
+// Borrowed ordinary images are snapshotted and cooked after upload returns;
+// clearing the caller's scene cannot invalidate the queued source.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    var renderer = expect Renderer.create(gpu)
+    expect renderer.upload(ref scene)
+    let streams = unwrap renderer.imageStreaming
+    Swag.require(streams.images[0].stage == .WaitingCook and renderer.isImagePlaceholder(renderer.colorEntries[0]))
+    scene.images.clear()
+    Threading.waitUntil("the borrowed color image is published", func|renderer = ref renderer, streams|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return streams.images[0].stage == .Idle
+    })
+    Swag.require(not renderer.isImagePlaceholder(renderer.colorEntries[0]))
+}
+
+// An owned ordinary color image also arrives asynchronously, with the same
+// linear-light mip chain as the texture cooker.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    let cook = TextureCook.create(false, .Rgba8, linearLight: true)
+    let expected = expect cook.cook(scene.images[0])
+    var renderer = expect Renderer.create(gpu)
+    expect renderer.uploadOwned(#move scene)
+    let streams = unwrap renderer.imageStreaming
+    Swag.require(streams.images[0].stage == .WaitingCook and renderer.isImagePlaceholder(renderer.colorEntries[0]))
+    let workspace = Cook.addWorkingBytes(0, cast(u64, expected.width) * expected.height, 32)
+    Threading.waitUntil("the color image workspace is available", func|workspace|()->bool
+                        => Cook.availableCookMemory(Cook.DefaultMemoryBudget, .Textures) >= workspace)
+    streams.readDeliveries()
+    let request = streams.images[0].whole
+    var delivered: Array!{Streaming.Request}
+    Threading.waitUntil("the color image cook finishes", func|streams, request, delivered = ref delivered|()->bool
+    {
+        streams.loader.pump(delivered)
+        return streams.loader.state(request) == .Ready
+    })
+    let bytes = streams.loader.data(request)
+    let head = readLevelsHeader(bytes)
+    Swag.require(head.levels == expected.levels.count and head.colorFirst == expected.colorFirst)
+    var offset = cast(u64, #sizeof(StreamedLevels))
+    for level in expected.levels
+    {
+        Swag.require(bytes[offset until offset + level.count] == level.toSlice())
+        offset += level.count
+    }
+    Swag.require(offset == bytes.count)
+    Threading.waitUntil("the color image is published", func|renderer = ref renderer, streams|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return streams.images[0].stage == .Idle
+    })
+    Swag.require(not renderer.isImagePlaceholder(renderer.colorEntries[0]))
+}
+
+// An owned image used as both color and data stays neutral while memory is
+// unavailable, then publishes distinct linear-light and data mip chains.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    scene.materials[0].setTexture(.Occlusion, {texture: 0})
+    var cook = TextureCook.create(false, .Rgba8, linearLight: false)
+    cook.splitColor = true
+    let expected = expect cook.cook(scene.images[0])
+
+    var renderer = expect Renderer.create(gpu)
+    renderer.assetDecodeBudget = 1
+    expect renderer.uploadOwned(#move scene)
+    let streams = unwrap renderer.imageStreaming
+    Swag.require(streams.images[0].stage == .WaitingCook)
+    Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]))
+    Swag.require(renderer.isImagePlaceholder(renderer.dataEntries[0]))
+    discard expect renderer.serviceStreaming()
+    Swag.require(streams.images[0].stage == .WaitingCook and streams.images[0].pendingImage != null)
+
+    streams.decodeBudget = Cook.DefaultMemoryBudget
+    let workspace = Cook.addWorkingBytes(0, cast(u64, expected.width) * expected.height, 48)
+    Threading.waitUntil("the shared image workspace is available", func|workspace|()->bool
+                        => Cook.availableCookMemory(Cook.DefaultMemoryBudget, .Textures) >= workspace)
+    streams.readDeliveries()
+    let request = streams.images[0].whole
+    var delivered: Array!{Streaming.Request}
+    Threading.waitUntil("the shared image cook finishes", func|streams, request, delivered = ref delivered|()->bool
+    {
+        streams.loader.pump(delivered)
+        return streams.loader.state(request) == .Ready
+    })
+    let bytes = streams.loader.data(request)
+    let head = readLevelsHeader(bytes)
+    Swag.require(head.levels == expected.levels.count and head.colorFirst == expected.colorFirst)
+    var offset = cast(u64, #sizeof(StreamedLevels))
+    for level in expected.levels
+    {
+        Swag.require(bytes[offset until offset + level.count] == level.toSlice())
+        offset += level.count
+    }
+    Swag.require(offset == bytes.count)
+    Threading.waitUntil("the shared image is published", func|renderer = ref renderer, streams|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return streams.images[0].stage == .Idle
+    })
+    Swag.require(not renderer.isImagePlaceholder(renderer.colorEntries[0]))
+    Swag.require(not renderer.isImagePlaceholder(renderer.dataEntries[0]))
+}
+
 // Moving a scene keeps its source without a snapshot, even when no cook
 // workspace fits yet. Restoring memory lets the cook finish later.
 #test
@@ -24,7 +181,7 @@ impl Renderer
     Swag.require(streams.texelScales.count == 1 and streams.texelScales[0] == [0, 0, 0, 0])
     Swag.require(streams.images[0].stage == .WaitingCook)
     discard expect renderer.serviceStreaming()
-    Swag.require(streams.images[0].stage == .WaitingCook and streams.images[0].pendingMask != null)
+    Swag.require(streams.images[0].stage == .WaitingCook and streams.images[0].pendingImage != null)
     Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]))
     streams.decodeBudget = Cook.DefaultMemoryBudget
     Threading.waitUntil("the owned mask resumes after memory returns", func|renderer = ref renderer, streams|()->bool
@@ -101,6 +258,12 @@ impl Renderer
     renderer.assetDecodeBudget = Cook.addWorkingBytes(0, pixels, 64)
     expect renderer.uploadScene(unwrap owner.get(), sharedScene: owner)
     let streams = unwrap renderer.imageStreaming
+    let budget = renderer.assetDecodeBudget
+    // A previous mesh request can temporarily reserve its fair share. Wait
+    // for that process-wide state before testing the case where both fit.
+    Cook.waitForCookMemory(.Meshes)
+    Threading.waitUntil("the parallel cook budget is available", func|budget|()->bool
+                        => Cook.availableCookMemory(budget, .Textures) >= budget)
     streams.readDeliveries()
     Swag.require(streams.images[0].stage == .Whole and streams.images[1].stage == .Whole)
     Swag.require(streams.images[0].whole.isValid() and streams.images[1].whole.isValid())
@@ -136,9 +299,12 @@ impl Renderer
     Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]) and renderer.isImagePlaceholder(renderer.colorEntries[1]))
     owner = {}
 
+    let budget = renderer.assetDecodeBudget
+    Threading.waitUntil("the single cook budget is available", func|budget|()->bool
+                        => Cook.availableCookMemory(budget, .Textures) >= budget)
     streams.readDeliveries()
     Swag.require(streams.images[0].stage == .Whole and streams.images[1].stage == .WaitingCook)
-    Swag.require(streams.images[1].pendingMask != null)
+    Swag.require(streams.images[1].pendingImage != null)
     Threading.waitUntil("the queued masks finish", func|renderer = ref renderer, streams|()->bool
     {
         discard expect renderer.serviceStreaming()
@@ -206,13 +372,20 @@ impl Renderer
     var scene = texturedSquares(1, {})
     scene.images.add(maskMipChart())
     expect renderer.upload(ref scene)
+    Threading.waitUntil("the original image is published", func|renderer = ref renderer|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return renderer.isStreamingSettled()
+    })
     let previous = renderer.colorTextures[0]
+    let previousStreaming = renderer.imageStreaming
     scene.materials[0].alphaMode = .Mask
     scene.materials[0].alphaCutoff = 0.75
     renderer.assetDecodeBudget = 1
-    requireError(try renderer.upload(ref scene), Cook.MemoryBudgetError)
+    requireError(try renderer.upload(ref scene), Cook.MemoryBudgetError,
+                 message: "the decoded image snapshot exceeds the available cook memory")
     Swag.require(renderer.colorTextures[0] == previous)
-    Swag.require(renderer.imageStreaming == null)
+    Swag.require(renderer.imageStreaming == previousStreaming)
 }
 
 // A borrowed view owns no device executor, but still publishes the mask later.
@@ -238,8 +411,7 @@ impl Renderer
     Swag.require(not renderer.isImagePlaceholder(renderer.colorEntries[0]))
 }
 
-// Interactive upload admits a decoded mask through the streaming loader, while a
-// standalone upload retains its synchronous texture contract.
+// Interactive and standalone uploads both admit decoded mask cooks through the loader.
 #test
 {
     var device: RecordingDevice
@@ -332,17 +504,19 @@ impl Renderer
     renderer.imageStreaming!.readDeliveries()
     let old = renderer.imageStreaming.images[0].whole
 
-    // The second scene has no streamed images and must retain its authored texture.
+    // The replacement also streams its decoded image. Its cook must be the one
+    // that publishes after the previous scene is cancelled.
     expect renderer.uploadOwned(#move replacement)
-    let current = renderer.colorTextures[0]
     Threading.waitUntil("the cancelled mask cook retires", func|renderer = ref renderer|()->bool
     {
         discard expect renderer.serviceStreaming()
-        return renderer.imageStreaming!.loader.isIdle()
+        return renderer.imageStreaming!.images[0].stage == .Idle and renderer.imageStreaming.loader.isIdle()
     })
     Swag.require(renderer.imageStreaming!.loader.state(old) == .Released)
-    Swag.require(renderer.colorTextures[0] == current)
     Swag.require(not renderer.isImagePlaceholder(renderer.colorEntries[0]))
+    let current = renderer.colorTextures[0]
+    discard expect renderer.serviceStreaming()
+    Swag.require(renderer.colorTextures[0] == current)
 }
 
 // When a scene carries both pixels and a file for an image, the streamed file

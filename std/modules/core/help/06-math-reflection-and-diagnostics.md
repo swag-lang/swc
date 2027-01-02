@@ -27,7 +27,7 @@ can encounter those conditions report them through `fail`.
 
 Use `Swag.assert(condition, message)` without a Core import. The message is optional.
 [[Swag.SafetyWhat.Assert]] controls assertion emission through `BuildCfg.safetyGuards`
-and [[Swag.Safety]] overrides: enabled in devmode and disabled in release by default.
+and [[Swag.Safety]] overrides: enabled in safe and disabled in release by default.
 Disabled assertions evaluate none of their arguments, so keep required side effects
 outside them. `Core.ASSERT` is deprecated; query the local
 setting with `#safety(Swag.SafetyWhat.Assert)`. The former `Std.Core.Assert` tag is

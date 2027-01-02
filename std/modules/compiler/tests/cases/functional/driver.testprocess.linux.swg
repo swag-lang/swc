@@ -86,7 +86,7 @@ private func eventsOf(text: string)->String
         #test { Console.print("sixth ", g_Count, "\\n") }
 
         """)
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         let actual = runTests(ref work, Format.toString("test -w w -e jit -bc %", configuration))
         requirePart(actual, "third 1 0 true\n")

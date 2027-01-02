@@ -78,7 +78,7 @@ tab for capture counts and paths.
   device thread observes its finished fence. **Record and submit proxy acceleration** covers
   the worker portion on the Prism Proxy track. The batch reports its proxy and triangle counts,
   its time budget and its measured build time. The budget is 15% of the view's target frame time
-  (`--render.resolution.targetMs`). The admission window shrinks when a multi-proxy batch overruns
+  (`render.targetFps`). The admission window shrinks when a multi-proxy batch overruns
   and recovers as later builds fit. Compare `admission_us`, `predicted_us` and `build_us` in the
   batch details. The first batch measures a single proxy before adapting. Its extra spans on the
   Prism Proxy track time the build command, barrier, command-buffer end and submission.

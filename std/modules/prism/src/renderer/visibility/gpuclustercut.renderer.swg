@@ -1565,7 +1565,7 @@ impl Renderer
         // A close view can contain far fewer instances than the return
         // trip. Keep measuring shortages during motion, but only shrink
         // camera allocations on a run of stable projections.
-        let moving = (.settings.resolution.dynamic and (.dynamicResolution.roomy != 0 or .dynamicResolution.settle != 0)) or
+        let moving = (.settings.resolution.isAdaptive() and (.dynamicResolution.roomy != 0 or .dynamicResolution.settle != 0)) or
                      not StreamingOcclusion.sameProjection(culling.demandView.outputProjection, last.demandView.outputProjection)
         if moving
         {

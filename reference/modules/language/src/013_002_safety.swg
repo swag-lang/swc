@@ -17,9 +17,9 @@ with 'buildCfg.safetyGuards'.
 
 /**
 > NOTE:
-> Swag offers three predefined build configurations: 'devmode', 'release', and
-> 'release-safe'. Safety checks are enabled by default in 'devmode' and
-> 'release-safe', and disabled in 'release' for performance.
+> Swag offers two predefined build configurations: 'safe', the default, and
+> 'release'. Safety checks are enabled by default in 'safe' and disabled in
+> 'release' for performance.
 
 > NOTE:
 > Safety covers the RUNTIME guards. Their static, compile-time counterparts are
@@ -32,7 +32,7 @@ with 'buildCfg.safetyGuards'.
 
 'Swag.assert(condition, message)' is the standard assertion for programmer invariants.
 'SafetyWhat.Assert' follows the same defaults as other runtime safety guards: enabled
-in 'devmode' and 'release-safe', disabled in 'release'. Set 'buildCfg.safetyGuards |= .Assert' to keep
+in 'safe', disabled in 'release'. Set 'buildCfg.safetyGuards |= .Assert' to keep
 assertions in a release module, or use a local 'Swag.Safety' override. Ordinary 'test'
 runs enable assertions by default in every configuration. With '--delivery', the test
 executable uses the build's assertion policy. Explicit local overrides apply in both
@@ -82,7 +82,7 @@ Dropping a value checks its storage once 'opDrop' and the drop of its fields hav
 destructor may stop the threads still working in the value, which ends their own borrows.
 The writes the destructor makes itself are checked as they happen.
 
-The guard is enabled in 'devmode' and 'release-safe', and disabled in 'release'. Keep it in a release module
+The guard is enabled in 'safe', and disabled in 'release'. Keep it in a release module
 with 'buildCfg.safetyGuards |= .ValueBorrow', or select it with
 '#[Swag.Safety(.ValueBorrow, true)]'. Disabling the guard removes the checks; the stability
 rule still applies. The checks only cover executed, instrumented operations. Foreign code,

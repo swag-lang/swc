@@ -457,7 +457,7 @@
             #main { Swag.print(#hastag("Swag.AllocatorSafety"), add(1, 2)) }
             """
     expectOutput(source, "false3")
-    expectOutput(source, "true3", {isDevmode: true})
+    expectOutput(source, "true3", {isChecked: true})
 }
 
 // An attribute without parentheses can lack an argument.

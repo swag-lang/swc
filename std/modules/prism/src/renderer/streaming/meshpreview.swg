@@ -173,6 +173,11 @@ func meshPreviewGrid(file: *const PrimitiveFile, limit: u64)->u32
 
 func decodeMeshPreview(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cooking: bool, grid: u32) fail
 {
+    if Swag.jit() and cooking
+    {
+        fail Errors.UnsupportedFormatError{"asynchronous mesh cooking is unavailable during compile-time execution"}
+    }
+
     let primitive = try buildMeshPreview(context, file, grid)
     let streams = GeometryStreams.build(ref primitive)
     let head = geometryHead(ref primitive, streams)

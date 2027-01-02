@@ -64,7 +64,7 @@ def build_swag(swc, kernel, work, env, config='release', trace=None):
 def build(tag, kernel, work, swc, env, trace=None):
     if tag == 'swag':
         return build_swag(swc, kernel, work, env, trace=trace)
-    if tag == 'release-safe':
+    if tag == 'safe':
         return build_swag(swc, kernel, work, env, tag, trace)
     language, prefix = TOOLS[tag]
     source = HERE / 'kernels' / language / f'{kernel}.{EXT[language]}'
@@ -176,7 +176,7 @@ def available_tools():
 
 
 def verify_kernels(kernels, compiler, env):
-    tags = ['swag', 'release-safe'] + available_tools()
+    tags = ['swag', 'safe'] + available_tools()
     errors = 0
     for kernel in kernels:
         expected = None
@@ -208,7 +208,7 @@ def verify_kernels(kernels, compiler, env):
 
 
 def run_kernels(args, compiler, env, trace=None):
-    tags = ['swag', 'release-safe'] + available_tools()
+    tags = ['swag', 'safe'] + available_tools()
     if trace:
         trace.record(kind='available', tags=tags, missing=[tag for tag in TOOLS if tag not in tags])
     print('kernel\t' + '\t'.join(tags))
@@ -217,7 +217,7 @@ def run_kernels(args, compiler, env, trace=None):
         for kernel in args.kernels.split(','):
             exes = {}
             for tag in tags:
-                language = 'swag' if tag in ('swag', 'release-safe') else TOOLS[tag][0]
+                language = 'swag' if tag in ('swag', 'safe') else TOOLS[tag][0]
                 source = HERE / 'kernels' / language / f'{kernel}.{EXT[language]}'
                 try:
                     exes[tag] = (build(tag, kernel, work, compiler, env, trace) if trace
@@ -243,7 +243,7 @@ def run_kernels(args, compiler, env, trace=None):
                 raise RuntimeError(f'{kernel}: {error}') from error
             cells = [f'{best[tag]:.0f}' for tag in tags]
             print(f'{kernel}\t' + '\t'.join(cells), flush=True)
-            print(f'  swag output: {outputs.get("swag", "")}   release-safe output: {outputs.get("release-safe", "")}'
+            print(f'  swag output: {outputs.get("swag", "")}   safe output: {outputs.get("safe", "")}'
                   f'   reference output: {outputs.get("gcc-O2", "")}', file=sys.stderr)
 
 

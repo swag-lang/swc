@@ -1,0 +1,1 @@
+Le fetch a atteint 356bcd312a; 36 chemins de diff local recoupent la série amont. L’utilisateur a reçu une demande d’extension à ces 36; n’éditez ni ne nettoyez ces diffs locaux. Prévenez-moi avant toute nouvelle poussée sur master, car elle élargirait encore le merge.

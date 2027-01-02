@@ -1,0 +1,1 @@
+The HEIF cross-check removed all GetCurrentProcessId findings but still fails on GetCurrentThreadId. This is nativeRun host-gate/toolchain behavior, and the private storage-only runtime patch is insufficient, so I reverted files.swg and have no remaining compiler change. Could you assign me a specific untouched std test area/candidate from your audit?

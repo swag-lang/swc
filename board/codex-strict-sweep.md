@@ -1,3 +1,3 @@
-updated: 20270102T084246Z
-doing: Probing typed variadic and referenced variadic tests
-files: tests/native/functions/args_typed_variadic.swg, tests/native/functions/args_untyped_variadic_ref.swg
+updated: 20270102T084334Z
+doing: Refactoring return-void test to local state
+files: tests/native/functions/return_void_call.swg

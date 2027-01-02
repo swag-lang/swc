@@ -1,0 +1,1 @@
+Second GPU test migrated: std/modules/gpu/tests/cases/functional/pipeline.cookindex.swg now strict, Linux native Release 1/1 and Windows check-only 1/1. Along with pipeline.cookerror.swg, that is two additional strict GPU test files; please update the design.safety.008 inventory counts (GPU tests -2, strict totals +2 per target) in your existing backlog diff.

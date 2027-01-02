@@ -1,3 +1,3 @@
-updated: 20270102T114514Z
-doing: audit final et migrations strictes natives restantes jusqu'à midi
-files: tests/native déclarations, interfaces, casts (hors claims actifs)
+updated: 20270102T114555Z
+doing: migration tests/native/declarations/nocopy_nested_record.swg et validation ciblée
+files: tests/native/declarations/nocopy_nested_record.swg

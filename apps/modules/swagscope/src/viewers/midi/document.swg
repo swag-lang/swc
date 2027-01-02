@@ -28,6 +28,14 @@ private struct Recording
     isKept:   bool     // Cleared for a score that is not to be played.
 }
 
+// What ended a note.
+enum NoteEnding
+{
+    Released        // A note-off, or a note-on of velocity zero.
+    Retriggered     // Another note-on of the same channel and key, with no release between.
+    Unreleased      // The end of the track: the file never released the note.
+}
+
 // One sounding note, from its note-on tick to its note-off tick.
 struct Note
 {
@@ -37,6 +45,7 @@ struct Note
     channel:   u8
     key:       u8
     velocity:  u8
+    ending:    NoteEnding
 }
 
 impl Note
@@ -73,6 +82,14 @@ struct TimeSignature
     denominator: u32
 }
 
+// A stretch of bars of one length, from `tick` on, which is the start of bar `firstBar`.
+struct BarSegment
+{
+    tick:     u64
+    firstBar: u64     // Zero-based number of the bar that starts at `tick`.
+    barTicks: u64     // Ticks of each bar of the stretch.
+}
+
 // A key change from `tick` on: sharps are positive and flats negative.
 struct KeySignature
 {
@@ -102,12 +119,19 @@ struct Document
     tempos:          Array!{Tempo}
     timeSignatures:  Array!{TimeSignature}
     keySignatures:   Array!{KeySignature}
+    bars:            Array!{BarSegment}           // The bar lengths of the score in order; the first starts at tick 0.
     timeline:        Array!{TimeSegment}          // The speeds of the score in order; the first starts at tick 0.
     performance:     Array!{Audio.Midi.Event}     // Channel messages of a playable score, grouped by track.
     isPlayable:      bool     // Whether `performance` holds the whole score.
     durationTicks:   u64
     durationSeconds: f64
     longestNote:     u64     // Length in ticks of the longest note.
+
+    // What the note pairing had to decide: a release with no sounding note is dropped, and a note
+    // the file does not release is ended at its retrigger or at the end of its track.
+    unmatchedNoteOffs: u64
+    retriggeredNotes:  u64
+    unreleasedNotes:   u64
     minKey:          u8 = 127
     maxKey:          u8
 }
@@ -208,6 +232,60 @@ impl Document
         }
 
         return first ? first - 1 : 0
+    }
+
+    // Returns the zero-based number of the bar `tick` falls in.
+    mtd const barAtTick(tick: u64)->u64
+    {
+        var first = 0_u64
+        var last  = .bars.count
+        while first < last
+        {
+            let middle = first + (last - first) / 2
+            if .bars[middle].tick <= tick
+            {
+                first = middle + 1
+            }
+            else
+            {
+                last = middle
+            }
+        }
+
+        if not first
+        {
+            return 0
+        }
+
+        let segment = ref .bars[first - 1]
+        return segment.firstBar + (tick - segment.tick) / segment.barTicks
+    }
+
+    // Returns the tick the zero-based bar `bar` starts at.
+    mtd const barStartTick(bar: u64)->u64
+    {
+        var first = 0_u64
+        var last  = .bars.count
+        while first < last
+        {
+            let middle = first + (last - first) / 2
+            if .bars[middle].firstBar <= bar
+            {
+                first = middle + 1
+            }
+            else
+            {
+                last = middle
+            }
+        }
+
+        if not first
+        {
+            return 0
+        }
+
+        let segment = ref .bars[first - 1]
+        return segment.tick + (bar - segment.firstBar) * segment.barTicks
     }
 
     // Returns the first time signature as numerator/denominator, or 4/4 when the file declares none.
@@ -417,16 +495,19 @@ private func readText(bytes: [..] const u8, at, length: u64)->String
 }
 
 // Ends the note an `active` slot holds, as a one-based index into the notes, and frees the slot.
-private func closeNote(document: *Document, active: *u64, tick: u64)
+// Returns false when the slot holds none.
+private func closeNote(document: *Document, active: *u64, tick: u64, ending: NoteEnding)->bool
 {
     if not deref active
     {
-        return
+        return false
     }
 
     let note = ref document.notes[deref active - 1]
     note.endTick = Math.max(tick, note.startTick + 1)
+    note.ending  = ending
     deref active = 0
+    return true
 }
 
 // Parses the events of one track chunk, adding its notes, tempos, and time and key signatures to
@@ -519,11 +600,18 @@ private func parseTrack(document: *Document, recording: *Recording, bytes: [..] 
                 let index   = cast(u64, channel) * 128 + key
                 if kind == 0x8 or data2 == 0
                 {
-                    closeNote(document, ref active[index], tick)
+                    if not closeNote(document, ref active[index], tick, .Released)
+                    {
+                        document.unmatchedNoteOffs += 1
+                    }
                 }
                 else
                 {
-                    closeNote(document, ref active[index], tick)
+                    if closeNote(document, ref active[index], tick, .Retriggered)
+                    {
+                        document.retriggeredNotes += 1
+                    }
+
                     if document.notes.count >= NoteLimit
                     {
                         fail UnsupportedFormatError{Errors.mkString(texts().err_TooManyNotes)}
@@ -601,7 +689,10 @@ private func parseTrack(document: *Document, recording: *Recording, bytes: [..] 
     track.lastTick = tick
     for ref slot in active
     {
-        closeNote(document, slot, tick)
+        if closeNote(document, slot, tick, .Unreleased)
+        {
+            document.unreleasedNotes += 1
+        }
     }
 
     if trackIndex == 0 and not track.name.isEmpty()
@@ -676,6 +767,30 @@ private func computeDuration(document: *Document)
 
     document.durationSeconds += cast(f64, document.durationTicks - previous) * cast(f64, micros)
                                 / (cast(f64, quarter) * 1_000_000)
+}
+
+// Lays the meter changes out as bars. A score reads 4/4 until its first signature, and a change
+// that falls inside a bar cuts it short and starts a new one there.
+private func computeBars(document: *Document)
+{
+    let beat = documentBeatTicks(document)
+    document.bars.add({0, 0, beat * 4})
+    for meter in document.timeSignatures
+    {
+        let numerator   = Math.max(cast(u64, meter.numerator), 1)
+        let denominator = Math.max(cast(u64, meter.denominator), 1)
+        let barTicks    = Math.max(beat * numerator * 4 / denominator, 1)
+        let previous    = ref document.bars[document.bars.count - 1]
+        if meter.tick == previous.tick
+        {
+            previous.barTicks = barTicks
+        }
+        else if barTicks != previous.barTicks or (meter.tick - previous.tick) % previous.barTicks
+        {
+            let elapsed = (meter.tick - previous.tick + previous.barTicks - 1) / previous.barTicks
+            document.bars.add({meter.tick, previous.firstBar + elapsed, barTicks})
+        }
+    }
 }
 
 // Gives the document the messages of `recording`, in playing order and at their time.
@@ -795,6 +910,7 @@ func readDocument(fileName: string, keepsPerformance: bool)->Document fail
     result.timeSignatures.sort(func(a, b) => a.tick <=> b.tick)
     result.keySignatures.sort(func(a, b) => a.tick <=> b.tick)
     computeDuration(ref result)
+    computeBars(ref result)
     publishPerformance(ref result, ref recording)
     return result
 }

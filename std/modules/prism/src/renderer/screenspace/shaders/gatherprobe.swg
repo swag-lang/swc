@@ -48,6 +48,28 @@ func gatherDirection(uv: F32x2)->F32x3
 // Returns the direction of the center of a texel.
 func gatherTexelDirection(texel: S32x2)->F32x3 => gatherDirection((cast(F32x2, texel) + 0.5) / cast(f32, GatherProbeTexels))
 
+const GatherCycle = 8_u32     // Frames after which the grid and the rays take the same places again, fewer than the history holds.
+
+// Returns place `index` of the cycle, as two numbers from 0 to 1.
+func gatherCyclePlace(index: u32)->F32x2
+{
+    let i = index % GatherCycle
+    return [cast(f32, i) / cast(f32, GatherCycle), cast(f32, Swag.Shader.reverseBits(i) >> 16) / 65536]
+}
+
+// Returns the place of the rays of a probe in their texels.
+//
+// Each probe goes through the cycle in an order of its own, from a start of its own. Rays that turned along with the grid would bring
+// the same directions to a surface in every frame, and their error would never average out.
+func gatherRayPlace(probe: U32x2, frame: u32)->F32x2
+{
+    let hash  = ((probe.x * #wrap 1597334677) ^ (probe.y * #wrap 3812015801)) * #wrap 1597334677
+    let mixed = (hash ^ (hash >> 15)) * #wrap 747796405
+    let index = (frame * #wrap (((mixed >> 27) & 6) + 1)) ^ (mixed >> 29)
+    let start: F32x2 = [cast(f32, (mixed >> 2) & 0xFFF) / 4096, cast(f32, (mixed >> 14) & 0xFFF) / 4096]
+    return fraction(gatherCyclePlace(index).yx + start)
+}
+
 // The regular grid of the probes of a frame.
 struct GatherGrid
 {
@@ -67,7 +89,7 @@ impl GatherGrid
     func of(layout, frame: u32)->GatherGrid
     {
         let spacing = cast(s32, layout >> 8)
-        return {spacing, cast(S32x2, sampleNoise([0, 0], frame, 0) * cast(f32, spacing))}
+        return {spacing, cast(S32x2, gatherCyclePlace(frame) * cast(f32, spacing))}
     }
 
     mtd const origin(tile: S32x2)->S32x2 => tile * .spacing - .offset

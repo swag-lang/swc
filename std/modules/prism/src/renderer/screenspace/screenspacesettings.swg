@@ -111,7 +111,9 @@ impl FinalGatherMode
 // whose surfaces the regular ones cannot light. Each probe traces 64 rays over the directions of the world. Those that its surface
 // cannot see go to the directions that were the brightest in the previous frame. Three passes then share the light of each direction
 // between neighboring probes, and each pixel reads the four probes around it with its own normal. Software rays test nearby screen
-// surfaces before tracing missing or uncertain hits. Hardware rays trace the scene directly. A surface cache reuses shaded hits
+// surfaces before tracing missing or uncertain hits. Hardware rays trace the scene directly. Past a few meters, the
+// rays take the light of far probes, which stand on a grid of the world, last from frame to frame and hold `farTexels` by `farTexels`
+// directions. A surface cache reuses shaded hits
 // across frames, and world probes supply indirect light at the hits. After seven sweeps with stable lighting, geometry and cascade
 // placement, the volume can refresh with half the configured ray budget. A change restores the full budget. The `resolution`
 // controls reconstruction before temporal upsampling. This path can run from the first frame and keeps a separate history of ten
@@ -128,6 +130,8 @@ struct IndirectDiffuseSettings
         samples:     u32                   = 8         // Rays of neighboring pixels each pixel reuses, from 1 to 8.
         finalGather: FinalGatherMode       = .Off      // Optional surface probes or inspection of world probe visibility.
         probeSpacing: u32                  = 16        // Pixels between two surface probes, at least 8 and a multiple of 8.
+        farTexels:   u32                   = 32        // Directions along each side of the map of a far probe, a power of two, or zero without them.
+        farBudget:   u32                   = 150       // Far probes that a frame traces again.
     }
 }
 

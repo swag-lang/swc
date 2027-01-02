@@ -42,6 +42,37 @@ using Core, Core.Math
     Swag.require(Math.isFinite(clear) and clear > last)
 }
 
+// Every phase of the jitter rebuilds a surface closer to its place than the offset of the rays that leave it. The gather would
+// otherwise trace its rays from behind the surface in some of the frames, and the light would pulse.
+#test
+{
+    let eye        = Vector3{31.7, 1.63, -48.2}
+    let wall       = Vector3{33.9, 2.1, -51.4}
+    let view       = Matrix4x4.createLookAt(eye, {33, 1.9, -52}, {0, 1, 0})
+    let projection = Matrix4x4.createPerspective(1.2, 960.0 / 540.0, 0.01, 2000)
+    var worst      = 0.0_f32
+    for phase in 1_u64 to 8
+    {
+        let jitter = TemporalState.jitterOf(phase, 960, 540)
+        let viewProjection = TemporalState.jittered(view.multiplied(projection), jitter)
+        var record: Shading.ScreenView
+        record.viewProjection        = ScreenScene.columnsOf(viewProjection)
+        record.inverseViewProjection = ScreenScene.columnsOf(viewProjection.inverted())
+        record.view                  = ScreenScene.columnsOf(view)
+        record.inverseView           = ScreenScene.columnsOf(view.inverted())
+        record.projection            = [projection.m[0, 0], projection.m[1, 1], projection.m[2, 2], projection.m[3, 2]]
+        record.jitter                = [jitter.x, jitter.y, 0, 0]
+        record.camera                = [eye.x, eye.y, eye.z, 0]
+        let seen   = record.projectWorld([wall.x, wall.y, wall.z])
+        let depth  = -Shading.transform(record.view, [wall.x, wall.y, wall.z, 1]).z
+        let stored = cast(f32, (cast(f64, record.projection.w) / depth - record.projection.z + 1) * 0.5)
+        let gap    = record.worldPosition(seen.xy, stored) - cast(Shading.F32x3, [wall.x, wall.y, wall.z])
+        worst = Math.max(worst, Math.sqrt(Swag.vecDot(gap, gap)))
+    }
+
+    Swag.require(worst < 1e-4, Format.toString("% meters", worst))
+}
+
 // The stored view reconstructs the same position as the jittered projection, including its lens shift.
 #test
 {

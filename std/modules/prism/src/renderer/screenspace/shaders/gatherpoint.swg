@@ -12,7 +12,7 @@ struct GatherPush
     params:  U32x4     // Records, scale and spacing of the probes, probe data and records of the previous frame.
     extra:   U32x4     // For the rays: reflectance, cells of the world, the frame of the cells and their flags.
     history: U32x4     // Previous light of the probes, light that the rays write, camera cut, then the flags.
-    meter:   U32x4     // For the rays: the metered exposure of the previous frame, or zero.
+    meter:   U32x4     // Metered exposure of the previous frame or zero, far probes or zero, their layout and their budget.
 }
 
 const GatherHistoryValid = 1_u32     // The previous atlas holds the last frame's result.
@@ -32,7 +32,7 @@ impl GatherPush
     }
 }
 
-// A receiver of the gather.
+// A receiver of the gather. A ray of the world has one too, without a normal or a depth.
 struct GatherPoint
 {
     position:  F32x3

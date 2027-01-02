@@ -151,6 +151,8 @@ struct ScreenSpacePipelines
     unlitGatherRefreshes:    TraceVariants
     gatherFilterPipeline:    PipelineHandle
     probeFilterPipeline:     PipelineHandle     // Shares the light of the probes of the gather.
+    farSchedulePipeline:     PipelineHandle     // Chooses the far probes that a frame traces.
+    farFilterPipeline:       PipelineHandle     // Shares their light.
     probeProjectPipeline:    PipelineHandle     // Projects it on the spherical harmonics.
     verifyPipeline:          PipelineHandle
     tracedOcclusionPipeline: PipelineHandle
@@ -248,6 +250,10 @@ struct ScreenSpaceLighting
     meterEntry:             Descriptor
     surfaceCache:           BufferHandle     // Light at the surfaces the gather meets, by world cell, kept from frame to frame.
     surfaceEntry:           Descriptor
+    farProbes:              BufferHandle     // Light that comes from far away, by place of the world, as `farprobes.swg` holds it.
+    farEntry:               Descriptor
+    farSlots:               u32
+    farTexels:              u32     // Directions along each side of the map of a probe.
     surfaceFrame:           u32
     claimParity:            u32     // Changes only when a refresh clears the other queue.
     diagnostics:            GraphResource
@@ -320,8 +326,12 @@ impl ScreenSpaceLighting
     const ProbeProjectShaders      = ShaderSources{compute: #run stageOf("projectProbes", [SwagCommon, SwagScreenSpace, SwagGatherProbe, SwagGatherFilter]), name: "probeproject.comp"}
     private const SwagGatherProbe = #run swagFile("gatherprobe.swg", #include("shaders/gatherprobe.swg"))
 
+    private const SwagFarProbes = #run swagFile("farprobes.swg", #include("shaders/farprobes.swg"))
+    private const SwagFarPasses = #run swagFile("farpasses.swg", #include("shaders/farpasses.swg"))
+    const FarScheduleShaders    = ShaderSources{compute: #run stageOf("scheduleFarProbes", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, SwagFarProbes, SwagFarPasses]), name: "farschedule.comp"}
+    const FarFilterShaders      = ShaderSources{compute: #run stageOf("filterFarProbes", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, SwagFarProbes, SwagFarPasses]), name: "farfilter.comp"}
     private const SwagGatherPoint = #run swagFile("gatherpoint.swg", #include("shaders/gatherpoint.swg"))
-    const GatherPlaceShaders      = ShaderSources{compute: #run stageOf("placeGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, swagFile("gatherplace.swg", #include("shaders/gatherplace.swg"))]), name: "gatherplace.comp"}
+    const GatherPlaceShaders      = ShaderSources{compute: #run stageOf("placeGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, SwagFarProbes, swagFile("gatherplace.swg", #include("shaders/gatherplace.swg"))]), name: "gatherplace.comp"}
 
     // The traced occlusion and the traced shadow, for a device without ray queries and for one that has them.
     private const TracedOcclusionSwag: [2] StageSource = [#run occlusionShader(.None), #run occlusionShader(.Top)]
@@ -334,7 +344,7 @@ impl ScreenSpaceLighting
 
     private func gatherShader(entry: string, mode: Shading.TraceMode)->StageSource
     {
-        let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
+        let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, SwagFarProbes, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
                      swagFile("gathersurface.swg", #include("shaders/gathersurface.swg")),
                      swagFile("finalgather.swg", #include("shaders/finalgather.swg")),
                      swagFile("probeverify.swg", #include("shaders/probeverify.swg"))]
@@ -487,6 +497,8 @@ impl ScreenSpaceLighting
             prepare(device, GatherFilterShaders)
             prepare(device, ProbeFilterShaders)
             prepare(device, ProbeProjectShaders)
+            prepare(device, FarScheduleShaders)
+            prepare(device, FarFilterShaders)
             prepare(device, GatherTemporalShaders)
         }
     }
@@ -546,6 +558,7 @@ impl ScreenSpaceLighting
                .gatherFilterPipeline.isValid() and
                .probeFilterPipeline.isValid() and
                .probeProjectPipeline.isValid() and
+               (not .farProbes.isValid() or .farSchedulePipeline.isValid() and .farFilterPipeline.isValid()) and
                .gatherRefreshPipeline.isValid() and
                .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)].isValid()
     }
@@ -614,6 +627,56 @@ impl ScreenSpaceLighting
         return .tracedShadowPipeline.isValid() and .guidePipeline.isValid() and temporal.isValid()
     }
 
+    // Creates the far probes of the gather, for an image of `pixels`. A larger image, or maps of another size, take a new buffer.
+    private mtd prepareFarProbes(device: IDevice, settings: IndirectDiffuseSettings, pixels: u64, adoption: maybe Gpu.IPipelineAdoption) fail
+    {
+        if settings.farTexels == 0
+        {
+            .releaseFarProbes(device)
+            return
+        }
+
+        if not .farSchedulePipeline.isValid()
+        {
+            .farSchedulePipeline = try requestComputePipeline(device, adoption, FarScheduleShaders)
+        }
+
+        if not .farFilterPipeline.isValid()
+        {
+            .farFilterPipeline = try requestComputePipeline(device, adoption, FarFilterShaders)
+        }
+
+        // Neighboring probes of the screen share their far ones: one for two tiles leaves room for those that wait for their reuse.
+        let spacing = Math.max(settings.probeSpacing & ~7_u32, 8)
+        let texels  = Math.roundUpToPowerOf2(Math.max(settings.farTexels, 8))
+        let slots   = Math.roundUpToPowerOf2(Math.max(cast(u32, pixels / (2_u64 * spacing * spacing)), 4096))
+        if .farProbes.isValid() and .farTexels == texels and .farSlots >= slots
+        {
+            return
+        }
+
+        .releaseFarProbes(device)
+
+        // The maps hold nothing until a probe has its light: only the counters, the table and the list start empty.
+        let tables = (Shading.FarHeader + cast(u64, slots) * (Shading.FarEntryWords + 2)) * 4
+        var zeros: Array!{u8}
+        zeros.resize(tables)
+        .farProbes = try device.createBuffer({size: tables + 12_u64 * slots * texels * texels, usage: .Storage}, zeros.toSlice())
+        .farEntry  = try device.createBufferDescriptor(.farProbes, 0, 0)
+        .farSlots  = slots
+        .farTexels = texels
+    }
+
+    private mtd releaseFarProbes(device: IDevice)
+    {
+        device.destroyDescriptor(.farEntry)
+        device.destroyBuffer(.farProbes)
+        .farEntry  = {}
+        .farProbes = {}
+        .farSlots  = 0
+        .farTexels = 0
+    }
+
     mtd prepareTracedOcclusion(device: IDevice, adoption: maybe Gpu.IPipelineAdoption)->bool fail
     {
         if not .tracedOcclusionPipeline.isValid()
@@ -628,7 +691,7 @@ impl ScreenSpaceLighting
     // temporal resolve even when screen-space rays are disabled. `hardware` selects the final gather
     // that traces the top level of the frame, and `materials` the one that its scene needs.
     // Use the factor-only gather when the scene can be shaded from material constants.
-    mtd prepareEffects(device: IDevice, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy, hardware: bool, materials: TraceMaterials, adoption: maybe Gpu.IPipelineAdoption = null, gatherFactors = false, gatherUnlit = false, gatherEmitterFactors = false) fail
+    mtd prepareEffects(device: IDevice, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy, hardware: bool, materials: TraceMaterials, adoption: maybe Gpu.IPipelineAdoption = null, gatherFactors = false, gatherUnlit = false, gatherEmitterFactors = false, pixels: u64 = 0) fail
     {
         func ensure(device: IDevice, pipeline: *PipelineHandle, shaders: ShaderSources) fail
         {
@@ -689,6 +752,7 @@ impl ScreenSpaceLighting
                     .probeProjectPipeline = try requestComputePipeline(device, adoption, ProbeProjectShaders)
                 }
 
+                try .prepareFarProbes(device, settings.diffuse, pixels, adoption)
                 .gatherRefreshPipeline = try prepareGatherTrace(device, adoption, ref .gatherRefreshes, ref .factorGatherRefreshes,
                                                                ref .unlitGatherRefreshes, ref .emitterFactorRefreshes,
                                                                true, hardware, materials, gatherFactors, gatherUnlit, gatherEmitterFactors)
@@ -820,6 +884,8 @@ impl ScreenSpaceLighting
         releaseOptional(device, ref .gatherFilterPipeline)
         releaseOptional(device, ref .probeFilterPipeline)
         releaseOptional(device, ref .probeProjectPipeline)
+        releaseOptional(device, ref .farSchedulePipeline)
+        releaseOptional(device, ref .farFilterPipeline)
         releaseOptional(device, ref .verifyPipeline)
         releaseOptional(device, ref .tracedOcclusionPipeline)
         .tracedShadowPipeline = {}
@@ -884,6 +950,7 @@ impl ScreenSpaceLighting
         .surfaceCache = {}
         .surfaceFrame = 0
         .claimParity           = 0
+        .releaseFarProbes(device)
     }
 
     // Returns the description of the G-buffer of a frame of `width` by `height` pixels.
@@ -1590,9 +1657,18 @@ private impl ScreenSpaceLighting
         let scene     = .gatherTracing.scene
         let spacing   = Math.max(settings.diffuse.probeSpacing & ~7_u32, 8)
         let layout    = size.scale | (spacing << 8)
-        let constants = Shading.GatherPush{scene: scene.geometry, world: scene.world, lights: scene.lights,
+        var constants = Shading.GatherPush{scene: scene.geometry, world: scene.world, lights: scene.lights,
                                            pass: [.viewDescriptor.index, 0, 0, .probes.volume],
                                            params: verify ? cast(Shading.U32x4, [.probes.data, 0, cast(u32, mode), 0]) : [0, layout, .probes.data, 0]}
+        // What the placement, the rays and the far probes share beyond it: the frame of the cells and the far probes.
+        let hasFar = not verify and .farProbes.isValid()
+        if hasFar
+        {
+            let tiles = .farTexels * .farTexels / 64
+            constants.meter = [0, .farEntry.index, cast(u32, Math.trailingZeros(.farSlots)) | (.farTexels << 8),
+                               Math.clamp(settings.diffuse.farBudget, 1, .farSlots / tiles)]
+        }
+
         let pipeline = verify ? .verifyPipeline : .gatherPipeline
         var dispatch = ScreenDispatch.of(pipeline, constants, width, height)
         dispatch.bind(#offsetof(Shading.GatherPush.pass) + 4, .gbuffer, .Depth)
@@ -1637,16 +1713,40 @@ private impl ScreenSpaceLighting
         prepareProbes.bind(#offsetof(Shading.GatherPush.pass) + 4, .gbuffer, .Depth)
         prepareProbes.bind(#offsetof(Shading.GatherPush.pass) + 8, .gbuffer, .Color, 0)
         prepareProbes.bind(#offsetof(Shading.GatherPush.params), records.current, .Storage)
+        prepareProbes.constants[Extra / 4 + 2] = .surfaceFrame
         .readGBuffer(graph, placement)
         graph.read(placement, .probes.resources.irradiance)
         graph.read(placement, .probes.resources.visibility)
         graph.read(placement, .probes.resources.data)
         graph.write(placement, records.current)
+        let far: GraphResource = hasFar ? graph.importBuffer("far probes", .farProbes) : {}
+        if hasFar
+        {
+            graph.write(placement, far)
+        }
+
         .dispatches.add(prepareProbes)
+
+        // The cells belong to the world: they outlive the histories of the screen, as when the view changes its size.
+        .claimParity ^= 2
+        let cellsKept = cast(u32, .previousDepthValid or .probes.age > 1)
+        let cells     = graph.importBuffer("gather surface cache", .surfaceCache)
+        dispatch.constants[Extra / 4 + 1] = .surfaceEntry.index
+        dispatch.constants[Extra / 4 + 2] = .surfaceFrame
+        dispatch.constants[Extra / 4 + 3] = .claimParity | cellsKept
+        if hasFar
+        {
+            .declareFarProbes(graph, dispatch, far, cells, constants.meter.w, viewTextures)
+        }
 
         dispatch.groupsX = tilesX * ProbeColumns
         dispatch.groupsY = tilesY
         let pass = graph.addPass(name, .Compute)
+        if hasFar
+        {
+            graph.read(pass, far)
+        }
+
         readViewTextures(graph, pass, viewTextures)
         .readGBuffer(graph, pass)
         if .gatherTracing.top.isValid()
@@ -1664,11 +1764,6 @@ private impl ScreenSpaceLighting
             dispatch.bind(Extra, .gbuffer, .Color, 2)
         }
 
-        dispatch.constants[Extra / 4 + 1] = .surfaceEntry.index
-        dispatch.constants[Extra / 4 + 2] = .surfaceFrame
-        .claimParity ^= 2
-        dispatch.constants[Extra / 4 + 3] = .claimParity | cast(u32, .previousDepthValid)
-        let cells = graph.importBuffer("gather surface cache", .surfaceCache)
         graph.write(pass, cells)
 
         if .meter.isValid()
@@ -1704,24 +1799,27 @@ private impl ScreenSpaceLighting
 
         // The cells the rays claimed are refreshed together, one claim a lane: a ray that lit a
         // cell on its way held back the other rays of its thread.
-        let refreshPass = graph.addPass("gather cell refresh", .Compute)
-        readViewTextures(graph, refreshPass, viewTextures)
-        if .gatherTracing.top.isValid()
+        for turn in Shading.GatherTurns
         {
-            graph.read(refreshPass, .gatherTracing.top)
-        }
+            let refreshPass = graph.addPass("gather cell refresh", .Compute)
+            readViewTextures(graph, refreshPass, viewTextures)
+            if .gatherTracing.top.isValid()
+            {
+                graph.read(refreshPass, .gatherTracing.top)
+            }
 
-        graph.read(refreshPass, .probes.resources.irradiance)
-        graph.read(refreshPass, .probes.resources.visibility)
-        graph.read(refreshPass, .probes.resources.data)
-        graph.write(refreshPass, cells)
-        var refresh = ScreenDispatch.of(.gatherRefreshPipeline, constants, width, height)
-        refresh.constants[Extra / 4 + 1] = .surfaceEntry.index
-        refresh.constants[Extra / 4 + 2] = .surfaceFrame
-        refresh.constants[Extra / 4 + 3] = .claimParity | cast(u32, .previousDepthValid)
-        refresh.groupsX                  = GatherClaims / 64
-        refresh.groupsY                  = 1
-        .dispatches.add(refresh)
+            graph.read(refreshPass, .probes.resources.irradiance)
+            graph.read(refreshPass, .probes.resources.visibility)
+            graph.read(refreshPass, .probes.resources.data)
+            graph.write(refreshPass, cells)
+            var refresh = ScreenDispatch.of(.gatherRefreshPipeline, constants, width, height)
+            refresh.constants[Extra / 4 + 1] = .surfaceEntry.index
+            refresh.constants[Extra / 4 + 2] = .surfaceFrame
+            refresh.constants[Extra / 4 + 3] = .claimParity | (turn == 0 ? cellsKept : 1) | (turn << Shading.GatherTurnShift)
+            refresh.groupsX                  = GatherClaims / 64
+            refresh.groupsY                  = 1
+            .dispatches.add(refresh)
+        }
 
         // Share the light between neighbors. Each pass widens the reach of the one before, and the last one leaves the light that aims
         // the rays of the next frame.
@@ -1786,6 +1884,48 @@ private impl ScreenSpaceLighting
                                         ref .dispatches,
                                         state)
         return {radiance, state.current}
+    }
+
+    // Declares the passes of the far probes, between the placement that asks for them and the rays that read them: the choice of those
+    // to trace, their rays, then the light that they share. `trace` is the dispatch of the rays of the screen, whose shader they use.
+    mtd declareFarProbes(graph: *RenderGraph, trace: ScreenDispatch, far, cells: GraphResource, budget: u32, viewTextures: [..] const GraphResource)
+    {
+        const Meter = #offsetof(Shading.GatherPush.meter) / 4
+        let groups  = .farSlots + budget * (.farTexels * .farTexels / 64)
+        var dispatch = trace
+        dispatch.groupsX = .farSlots / 64
+        dispatch.groupsY = 1
+        dispatch.pipeline = .farSchedulePipeline
+        let choice = graph.addPass("far probe schedule", .Compute)
+        graph.read(choice, .probes.resources.data)
+        graph.write(choice, far)
+        .readGBuffer(graph, choice)
+        .dispatches.add(dispatch)
+
+        dispatch.groupsX  = Shading.FarGroups
+        dispatch.groupsY  = (groups + Shading.FarGroups - 1) / Shading.FarGroups
+        dispatch.pipeline = trace.pipeline
+        dispatch.constants[Meter + 2] |= Shading.FarTracing
+        let rays = graph.addPass("far probe rays", .Compute)
+        readViewTextures(graph, rays, viewTextures)
+        .readGBuffer(graph, rays)
+        if .gatherTracing.top.isValid()
+        {
+            graph.read(rays, .gatherTracing.top)
+        }
+
+        graph.read(rays, .probes.resources.irradiance)
+        graph.read(rays, .probes.resources.visibility)
+        graph.read(rays, .probes.resources.data)
+        graph.write(rays, far)
+        graph.write(rays, cells)
+        .dispatches.add(dispatch)
+
+        dispatch.pipeline = .farFilterPipeline
+        let filter = graph.addPass("far probe filter", .Compute)
+        .readGBuffer(graph, filter)
+        graph.write(filter, far)
+        .dispatches.add(dispatch)
     }
 
     // Declares a traced signal: the rays, their resolve at the same resolution, then the accumulation,

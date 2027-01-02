@@ -20,10 +20,10 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 - Tags: #feature #ui #audio
 - Evidence: playback has a play head, a click-to-seek timeline and Go To Time. The map between ticks and
-  tempo-aware seconds is `Document.timeline`, SMPTE division included; bars still follow the first meter alone.
-  There is no overview, current tick or bar:beat:ticks readout, address in either form, selection range,
+  tempo-aware seconds is `Document.timeline`, SMPTE division included; `Document.bars` numbers the bars
+  through meter changes, but beats within a bar are not addressed. There is no overview, current tick or bar:beat:ticks readout, address in either form, selection range,
   or navigation history.
-- Next: extend the map to bars and beats through meter changes, then add address entry, range selection
+- Next: extend the bar map to beats, then add address entry, range selection
   and an overview ruler.
 - Done when: every coordinate form can be entered and copied, overview drag is bounded, and history
   restores track plus time range.
@@ -61,13 +61,14 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
   transport shows the tempo in force at the play head. Elapsed times for independent format-2
   sequences remain open.
   The information sheet summarizes meter and key. Scale highlighting follows key changes in
-  the pitch grid. Readers still need selectable key-change marks, a bar grid that follows
-  meter changes, and lanes for lyrics, markers and cue points.
+  the pitch grid, and the track lanes' bar lines and numbers follow meter changes. The piano roll
+  still numbers beats, and readers still need selectable meter and key-change marks and lanes for
+  lyrics, markers and cue points.
   Mido and Scope both identify the tempo change at tick 480 in Bernd Krüger's edition of Bach
   BWV 846 as occurring at 0.810811 s.
   [Published MIDI](https://raw.githubusercontent.com/cheriell/ClassicalPianoMIDI-dataset/505aef5e7539ac56cdb4cbc72d08a98bfaf7a208/midis/Bach/bach_846.mid)
 - Next: add selectable meter, key, marker, cue and lyric lanes that share the roll's tick scale.
-- Done when: changes are positioned and selectable, bar numbering follows meter changes, lyrics
+- Done when: changes are positioned and selectable, lyrics
   preserve syllable and source order, and lane
   visibility can be configured independently.
 
@@ -176,12 +177,13 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 - Tags: #feature #test #ui #audio
 - Evidence: `parseTrack` has one active note slot per channel and pitch. A repeated note-on closes
-  that slot, an unmatched note-off is dropped, and track end closes surviving notes. The roll
-  does not show these recovery decisions or distinguish key release from pedal-held sounding time.
+  that slot, an unmatched note-off is dropped, and track end closes surviving notes. Each note
+  records which of these ended it, and the information sheet counts the three cases, but the roll
+  does not locate them or distinguish key release from pedal-held sounding time.
   [pretty_midi](https://github.com/craffel/pretty-midi/blob/main/pretty_midi/pretty_midi.py) makes
   the sustain threshold an explicit piano-roll setting.
-- Next: retain the event pair and termination reason for each displayed note, and test the
-  overlapping/retriggered note, missing note-off, zero-velocity note-on and sustain cases.
+- Next: retain the event pair of each displayed note, mark inferred ends in the roll, and model and
+  test the sustain cases.
 - Done when: the roll can distinguish key-down and sounding duration; inferred ends and unmatched
   events appear as navigable findings; and playback, event inspection and excerpt export share a
   documented pairing policy.

@@ -1,3 +1,3 @@
-updated: 20270102T121145Z
-doing: Prompt 3 StrictSafety: migrate the isolated Swag Vault privacy request test
-files: apps/modules/swagvault/tests/cases/functional/launchrequest.swg; new launchrequest.privacy.swg if accepted
+updated: 20270102T121921Z
+doing: Prompt 3 StrictSafety: probe a simple GUI spinner functional test
+files: std/modules/gui/tests/cases/functional/spinner.swg

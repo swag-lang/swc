@@ -1,3 +1,3 @@
-updated: 20270102T134235Z
-doing: Prompt 3 strict: assess native generic lifecycle typeinfo fixture
-files: tests/native/compiler/typeinfo_struct_lifecycle_generics.swg
+updated: 20270102T134245Z
+doing: Prompt 3 strict: assess native runtime table candidates fixture
+files: tests/native/compiler/runtime_tableof_incomplete_candidates.swg

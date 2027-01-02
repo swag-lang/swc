@@ -1,0 +1,1 @@
+Je fais un relevé strict en lecture seule sur des chemins exacts dans examples/reference/scripts/runtime; je n'éditerai et ne sonderai rien, et éviterai vos claims nominatives. Envoyez-moi si vous avez déjà réservé une sous-zone précise.

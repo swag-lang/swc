@@ -218,27 +218,6 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
   Malformed or incomplete indexes retain the signature and a bounded diagnostic.
 - Related: app.scope.binary.006, app.scope.archive.001
 
-### app.scope.binary.019 — Decode BSD AR member names and object byte ranges
-
-- Tags: #bug #conformance #archive
-- Evidence: the macOS arm64 NumPy 2.3.2 wheel contains `numpy/_core/lib/libnpymath.a`.
-  Scope shows BSD markers such as `#1/36` as member names. GNU ar lists
-  `meson-generated_ieee754.c.o` at a payload size of 2,424 bytes. The Scope group
-  starts at `0x11FC`, the start of the stored name, while the object starts
-  36 bytes later at `0x1220`. GNU ar lists four objects; the fifth AR record is
-  the BSD `__.SYMDEF SORTED` symbol directory.
-  [NumPy 2.3.2 macOS arm64 wheel](https://files.pythonhosted.org/packages/c4/2b/792b341463fa93fc7e55abbdbe87dac316c5b8cb5e94fb7a59fb6fa0cda5/numpy-2.3.2-cp311-cp311-macosx_11_0_arm64.whl) ·
-  [GNU ar](https://sourceware.org/binutils/docs/binutils/ar.html)
-- To reproduce, write the wheel's published library member with `unzip -p`, open
-  those bytes in Binary, and compare the named object sizes with `ar tv`.
-- Next: decode a bounded BSD name prefix, preserve its own byte range, and use the
-  following payload range for object metadata. Label BSD symbol directory records
-  as archive metadata. This work applies to the Binary report and byte inspection.
-- Done when: the four names and object payload lengths agree with GNU ar, the
-  reported offsets locate the same bytes, and malformed name lengths cannot shift
-  the next member boundary.
-- Related: app.scope.binary.003, app.scope.binary.005, app.scope.binary.006
-
 ### app.scope.binary.020 — Inspect the Android APK Signing Block and v2 signers
 
 - Tags: #feature #conformance #security #archive
@@ -283,29 +262,6 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
   agree with the reference tool. Invalid descriptors or catalog entries
   yield bounded diagnostics. This entry covers Binary metadata inspection.
 - Related: app.scope.binary.002, app.scope.binary.006
-
-### app.scope.binary.022 — Stop GNU AR member names at the string-table delimiter
-
-- Tags: #bug #conformance #archive
-- Evidence: GNU `ar` 2.44 lists 16 object names in the published SDL 2.32.10
-  MinGW x64 `libSDL2_test.a`. Thirteen use the GNU `//` string table at
-  `[2368, 2654)`. Scope Binary joins adjacent names, displaying the first as
-  `SDL_test_assert.o/.SD…`. Reference `/0` resolves to `SDL_test_assert.o`
-  at `[2368, 2385)`, followed by a slash and line feed. Its object bytes
-  already occupy the correct `[2714, 25134)` range.
-  [SDL 2.32.10 MinGW SDK](https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz) ·
-  [GNU ar](https://sourceware.org/binutils/docs/binutils/ar.html)
-- To reproduce, read `SDL2-2.32.10/x86_64-w64-mingw32/lib/libSDL2_test.a`
-  from the release with `tar -xOzf`, compare `ar tv libSDL2_test.a`, then
-  open the same library in Scope Binary. The library SHA-256 is
-  `ee7d7964f1ca27d3b24814c1391612a5ea3087a9e64e590529b61ae6a9770740`.
-- Next: bound GNU decimal name offsets to the declared `//` table range
-  and stop at its slash/line-feed delimiter. Preserve the raw reference for
-  malformed offsets and unterminated entries, and keep member data ranges.
-- Done when: all 16 object names agree with GNU `ar`, the 13 long-name
-  payloads remain byte-identical to `ar p`, and an invalid or unterminated
-  reference cannot read from the next member.
-- Related: app.scope.binary.005, app.scope.binary.019
 
 ### app.scope.binary.023 — Show WebAssembly memory import limits
 

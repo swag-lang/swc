@@ -48,7 +48,7 @@ func reportArchive(image: *BinaryImage, report: *Report)
         complete = false
     }
 
-    let longNamesAt = arLongNamesAt(image, offsets.toSlice())
+    let longNames   = arLongNames(image, offsets.toSlice())
     let members     = countText(offsets.count, texts.word_Member, texts.word_Members)
     var objects     = 0_u64
     var imports     = 0_u64
@@ -60,11 +60,20 @@ func reportArchive(image: *BinaryImage, report: *Report)
         let rawName = image.fixedTextAt(at, 16)
         let size    = arDecimalAt(image, at + 48, 10)
         let dataAt  = at + ArHeaderSize
-        let name    = arMemberName(image, rawName, longNamesAt)
-        let stored  = displaySize(size)
+        let prefix  = arBsdNameLength(image, rawName, dataAt, size)
+        let name    = arMemberName(image, rawName, longNames, dataAt, prefix)
 
-        report.beginGroup(name, stored, "", offset: dataAt, length: size)
+        // A BSD name is stored in front of the payload and counted in the size of the member.
+        let payloadAt   = dataAt + prefix
+        let payloadSize = size - prefix
+        let stored      = displaySize(payloadSize)
+
+        report.beginGroup(name, stored, "", offset: payloadAt, length: payloadSize)
         reportArHeader(image, report, at, size)
+        if prefix
+        {
+            report.field(dataAt, prefix, texts.ar_Name, name)
+        }
 
         if rawName == "/" or rawName == "/SYM64/"
         {
@@ -74,23 +83,28 @@ func reportArchive(image: *BinaryImage, report: *Report)
         {
             report.derived(texts.ar_LongNames, stored)
         }
-        else if size >= PeFileHeaderSize and image.has(dataAt, PeFileHeaderSize)
+        else if isArBsdSymbolTable(name)
         {
-            let available = Math.min(size, image.bytes.count - dataAt)
+            report.beginGroup(texts.ar_Linker, "", texts.ar_LinkerDesc, offset: payloadAt, length: payloadSize)
+            report.endGroup()
+        }
+        else if payloadSize >= PeFileHeaderSize and image.has(payloadAt, PeFileHeaderSize)
+        {
+            let available = Math.min(payloadSize, image.bytes.count - payloadAt)
             var member: BinaryImage
-            member.bytes    = image.bytes[dataAt until dataAt + available]
-            member.fileSize = size
+            member.bytes    = image.bytes[payloadAt until payloadAt + available]
+            member.fileSize = payloadSize
             if member.u16At(0) == 0 and member.u16At(2) == 0xFFFF and member.u16At(4) == 0
             {
-                reportArImportMember(ref member, report, dataAt)
+                reportArImportMember(ref member, report, payloadAt)
                 imports += 1
             }
             else if isCoffObject(ref member)
             {
                 let machine = member.u16At(0)
-                report.hexField(dataAt, 2, "Machine", cast(u64, machine), peMachineName(machine))
-                report.numField(dataAt + 2, 2, "NumberOfSections", cast(u64, member.u16At(2)))
-                report.numField(dataAt + 12, 4, "NumberOfSymbols", cast(u64, member.u32At(12)))
+                report.hexField(payloadAt, 2, "Machine", cast(u64, machine), peMachineName(machine))
+                report.numField(payloadAt + 2, 2, "NumberOfSections", cast(u64, member.u16At(2)))
+                report.numField(payloadAt + 12, 4, "NumberOfSymbols", cast(u64, member.u32At(12)))
                 objects += 1
             }
         }
@@ -239,47 +253,125 @@ private func arImportTypeName(value: u16)->string
     return "?"
 }
 
-// Returns where the member holding the long file names starts, or `Swag.U64.Max`.
-private func arLongNamesAt(image: *BinaryImage, offsets: [..] const u64)->u64
+// The member holding the long file names, as the range of it that was loaded.
+private struct ArLongNames
+{
+    at:    u64
+    count: u64
+}
+
+// Returns the range of the member holding the long file names, empty when there is none.
+private func arLongNames(image: *BinaryImage, offsets: [..] const u64)->ArLongNames
 {
     for at in offsets where image.fixedTextAt(at, 16) == "//"
     {
-        return at + ArHeaderSize
+        let dataAt = at + ArHeaderSize
+        return {dataAt, Math.min(arDecimalAt(image, at + 48, 10), image.bytes.count - dataAt)}
     }
 
-    return Swag.U64.Max
+    return {}
+}
+
+// Returns the number written by the decimal digits of `text` from `start` to its end, or
+// `Swag.U64.Max` when there is none or something else follows. The header field bounds the digits.
+private func arNumberIn(text: string, start: u64)->u64
+{
+    if start >= text.count
+    {
+        return Swag.U64.Max
+    }
+
+    var result = 0_u64
+    for index in start until text.count
+    {
+        if text[index] < '0'_u8 or text[index] > '9'_u8
+        {
+            return Swag.U64.Max
+        }
+
+        result = result * 10 + cast(u64, text[index] - '0'_u8)
+    }
+
+    return result
+}
+
+// Returns the length of the BSD `#1/N` name stored at the start of a member, or zero when the
+// member has none or declares one that it cannot hold.
+private func arBsdNameLength(image: *BinaryImage, raw: string, dataAt, size: u64)->u64
+{
+    if raw.count < 4 or raw[0 until 3] != "#1/"
+    {
+        return 0
+    }
+
+    let length = arNumberIn(raw, 3)
+    return length <= size and image.has(dataAt, length) ? length : 0
+}
+
+// Returns whether a member is the symbol directory of a BSD archive rather than an object.
+private func isArBsdSymbolTable(name: String)->bool =>
+    name == "__.SYMDEF" or name == "__.SYMDEF SORTED" or name == "__.SYMDEF_64" or name == "__.SYMDEF_64 SORTED"
+
+// Returns the name at `offset` of the long names member, or an empty text when the offset is
+// outside the member or the name does not end inside it.
+//
+// GNU ends a name with a slash and a line feed, and Microsoft libraries with a zero byte.
+private func arLongName(image: *BinaryImage, longNames: ArLongNames, offset: u64)->String
+{
+    if offset >= longNames.count
+    {
+        return {}
+    }
+
+    let start = longNames.at + offset
+    let limit = longNames.at + longNames.count
+    var end   = start
+    while end < limit and image.bytes[end] and image.bytes[end] != '\n'_u8
+    {
+        end += 1
+    }
+
+    if end == limit
+    {
+        return {}
+    }
+
+    if image.bytes[end] and end > start and image.bytes[end - 1] == '/'_u8
+    {
+        end -= 1
+    }
+
+    return image.fixedTextAt(start, end - start)
 }
 
 // Returns the real name of a member.
 //
-// Three conventions live in the same sixteen bytes: a plain name, a GNU name closed by a slash, and
-// a slash followed by an offset into the member that holds the names too long to fit here.
-private func arMemberName(image: *BinaryImage, raw: string, longNamesAt: u64)->String
+// Four conventions live in the same sixteen bytes: a plain name, a GNU name closed by a slash, a
+// slash followed by an offset into the member that holds the names too long to fit here, and the
+// BSD `#1/N` marker of a name of `prefix` bytes stored at `dataAt`. A reference that cannot be
+// resolved keeps its stored spelling.
+private func arMemberName(image: *BinaryImage, raw: string, longNames: ArLongNames, dataAt, prefix: u64)->String
 {
     if raw.count == 0
     {
         return NoValue
     }
 
+    if prefix
+    {
+        var end: u64
+        while end < prefix and image.bytes[dataAt + end]
+        {
+            end += 1
+        }
+
+        let name = image.fixedTextAt(dataAt, end)
+        return name.isEmpty() ? raw : name
+    }
+
     if raw[0] == '/'_u8 and raw.count > 1 and raw[1] >= '0'_u8 and raw[1] <= '9'_u8
     {
-        if longNamesAt == Swag.U64.Max
-        {
-            return raw
-        }
-
-        var offset = 0_u64
-        for index in 1 until raw.count
-        {
-            if raw[index] < '0'_u8 or raw[index] > '9'_u8
-            {
-                break
-            }
-
-            offset = offset * 10 + cast(u64, raw[index] - '0'_u8)
-        }
-
-        let name = image.cstringAt(longNamesAt + offset)
+        let name = arLongName(image, longNames, arNumberIn(raw, 1))
         return name.isEmpty() ? raw : name
     }
 

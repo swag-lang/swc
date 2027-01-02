@@ -482,6 +482,50 @@ func appendArFixture(bytes: *Array!{u8}, name: string, payload: [..] const u8)->
     return dataAt
 }
 
+// GNU long names stop at their delimiter inside the names member, and BSD names come before the
+// payload they are counted in.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add("!<arch>\n")
+    discard appendArFixture(ref bytes, "//", "first_long_member_name.o/\nsecond_long_member_name.o/\nunterminated")
+    discard appendArFixture(ref bytes, "/0", "aaaa")
+    discard appendArFixture(ref bytes, "/26", "bbbb")
+    discard appendArFixture(ref bytes, "/53", "cccc")
+    discard appendArFixture(ref bytes, "/9999", "dddd")
+
+    var object: Array!{u8}
+    object.add("bsd.o\0\0\0")
+    object.resize(8 + 60)
+    poke(ref object, 8, 0x8664, 2)
+    poke(ref object, 10, 1, 2)
+    let bsdAt     = appendArFixture(ref bytes, "#1/8", object.toSlice())
+    let overAt    = appendArFixture(ref bytes, "#1/99", "eeee")
+    let followsAt = appendArFixture(ref bytes, "after.o/", "ffff")
+
+    let fileName = writeFixture("archive-names", bytes.toSlice())
+    defer discard catch File.delete(fileName)
+
+    var doc: Binary.Document
+    Swag.require(doc.open(fileName) and doc.kind == .Archive)
+    Swag.require(findRow(ref doc.report, "first_long_member_name.o") != null)
+    Swag.require(findRow(ref doc.report, "second_long_member_name.o") != null)
+    Swag.require(findRow(ref doc.report, "/53") != null)
+    Swag.require(findRow(ref doc.report, "/9999") != null)
+
+    let bsd = unwrap findRow(ref doc.report, "bsd.o")
+    Swag.require(bsd.offset == bsdAt + 8 and bsd.length == 60)
+    let name = unwrap findRow(ref doc.report, Binary.texts().ar_Name)
+    Swag.require(name.offset == bsdAt and name.length == 8 and name.value == "bsd.o")
+    let machine = unwrap findRow(ref doc.report, "Machine")
+    Swag.require(machine.offset == bsdAt + 8)
+
+    let over  = unwrap findRow(ref doc.report, "#1/99")
+    let after = unwrap findRow(ref doc.report, "after.o")
+    Swag.require(over.offset == overAt and over.length == 4)
+    Swag.require(after.offset == followsAt and after.length == 4)
+}
+
 // AR object fields use the member range. Non-object bytes and a neighboring header provide no COFF facts.
 #test
 {

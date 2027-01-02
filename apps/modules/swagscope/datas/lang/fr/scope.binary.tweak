@@ -305,6 +305,7 @@ ar_Members        Membres
 ar_Linker         Répertoire d'édition de liens
 ar_LinkerDesc     quel membre définit quel symbole
 ar_LongNames      Noms longs
+ar_Name           Nom
 ar_Modified       Modifié
 ar_Mode           Mode
 ar_Owner          Propriétaire

@@ -324,6 +324,7 @@ struct Texts
     ar_Linker:     string = "Linker directory"      // Group of a symbol index member.
     ar_LinkerDesc: string = "which member defines which symbol"     // Meaning of a symbol index.
     ar_LongNames:  string = "Long names"            // Member holding the long file names.
+    ar_Name:       string = "Name"                  // Row giving a name stored before a member.
     ar_Modified:   string = "Modified"              // Row giving a member timestamp.
     ar_Mode:       string = "Mode"                  // Row giving the member file mode.
     ar_Owner:      string = "Owner"                 // Row giving the member user and group.

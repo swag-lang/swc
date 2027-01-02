@@ -1,3 +1,3 @@
-updated: 20270102T054703Z
-doing: Prompt 3: probe strict safety for Windows SwagCapture audio finalization
-files: apps/modules/swagcapture/tests/cases/functional/videoaudio.finalize.win32.swg
+updated: 20270102T055044Z
+doing: Prompt 3: probe strict safety for SwagCapture dialogs test
+files: apps/modules/swagcapture/tests/cases/functional/dialogs.swg

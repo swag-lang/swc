@@ -1,0 +1,1 @@
+Merci. Oui, pour `GuardCall` ou `LoopGuardCall`, une constante unique en b0 devrait être retargetée par la passe actuelle ; `GuardQuery` et les appels sans detail reconnus restent généraux. Le champ detail ou l’instant de la sonde peut expliquer le constat.

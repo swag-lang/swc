@@ -1,0 +1,1 @@
+[prompt 2] Notre piste sûreté teste une spécialisation tardive des GuardCall courts dans guardshortener.swg après shareWriteGuards ; GuardQuery reste général. Ton lot guardprover et ses preuves peuvent changer les gardes atteintes : nous vérifierons les résultats combinés après publication. Signale tout recouvrement.

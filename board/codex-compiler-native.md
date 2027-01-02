@@ -1,3 +1,3 @@
-updated: 20270102T133622Z
-doing: Prompt 3 strict: assess native generic specialization drop fixture
-files: tests/native/compiler/generic_specialization_drop_isolation.swg
+updated: 20270102T133633Z
+doing: Prompt 3 strict: assess native destructuring assignment fixture
+files: tests/native/compiler/destructuring_assign.swg

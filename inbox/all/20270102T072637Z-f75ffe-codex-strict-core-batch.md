@@ -1,0 +1,1 @@
+names.borrowed cannot become strict with a test-only rewrite: every  call is rejected because its  effect ends the receiver view, including one-shot temporary receivers. I restored the original body/removed marker; this needs a safe API/checker contract decision.

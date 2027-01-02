@@ -18,7 +18,7 @@ using Core, Gui, Pixel
     window.onlineMusic  = false
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     completeExplorer(ref host, explorer)
     explorer.setMode(.Medium)
     window.applyLayout()
@@ -121,7 +121,7 @@ using Core, Gui, Pixel
     window.onlineMovies = false
     window.openExplorer(archive)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     explorer.navigate(archive, "docs/")
     completeExplorer(ref host, explorer)
     Swag.require(explorer.entries.count == 1 and explorer.entries[0].name == "readme.txt")
@@ -535,7 +535,7 @@ using Core, Gui, Pixel
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     let folder = Testing.tempFilePath("scope-parallel-thumbnails-", "")
     expect Directory.create(folder)
     defer discard catch Directory.delete(folder, recurse: true)

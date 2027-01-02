@@ -10,8 +10,17 @@ func explorerHistoryShowsPlaces(history: *const NavigationHistory)->bool
     return history.index < history.entries.count and history.entries[history.index].isEmpty()
 }
 
-// The original values keep their serialized identities in saved folder views.
-enum ExplorerMode { Names, Details, Small, Medium, Large, Auto, Tree }
+// How the listing is shown. Saved folder views hold these numbers: none may change, and zero was a
+// list of names alone, which reads as the details.
+enum ExplorerMode
+{
+    Details = 1
+    Small
+    Medium
+    Large
+    Auto
+    Tree
+}
 
 // Whether the foot reads the room left on the volume. Tests turn it off: the room is the machine's.
 var g_ExplorerReadsFreeSpace = true
@@ -26,7 +35,7 @@ enum ExplorerArtworkSource { Online, Local }
 
 // Whether the tree lists files: by what follows it, or as the reader chose.
 enum TreeFilesChoice { Automatic, Shown, Hidden }
-const ExplorerModeValues:          [6] ExplorerMode          = [.Names, .Details, .Small, .Medium, .Large, .Auto]
+const ExplorerModeValues:          [5] ExplorerMode          = [.Details, .Small, .Medium, .Large, .Auto]
 const ExplorerKindFilterValues:    [8] ExplorerKindFilter    = [.All, .Videos, .Images, .Audio, .Documents, .Subtitles, .Archives, .Folders]
 const ExplorerArtworkSourceValues: [2] ExplorerArtworkSource = [.Online, .Local]
 
@@ -230,7 +239,6 @@ struct Explorer
     lockMark:              maybe *IconButton     // Says the folder is read in private.
     storeMark:             maybe *IconButton     // Says the folder is a File Store.
     readButton:            maybe *IconButton     // Goes back to reading the document listed here.
-    detailNameWidth:       f32
     buildingColumns:       bool     // The header is being filled: it must not be filled again from inside.
     density:               ExplorerDensity       = .Full     // What the width of the cell last had room for.
     columnsRoom:           f32     // The width of the page the Details columns were fitted to.
@@ -246,6 +254,7 @@ struct Explorer
     freeSpace:             u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
     folderTree:            maybe *ExplorerFolderTree
     treeMode:              bool
+    viewPicture:           maybe *ExplorerViewPicture
     treeFiles:             TreeFilesChoice
     treeFile:              String     // The file last chosen in the tree.
     placesActive:          bool
@@ -534,11 +543,7 @@ impl Explorer
 
         result.list.listView.hookOnEvent = func|result|(source, evt)->bool
         {
-            if evt is ResizeEvent and result.mode == .Names
-            {
-                result.fitNameColumn()
-            }
-            else if evt is ResizeEvent
+            if evt is ResizeEvent
             {
                 result.fitDetailColumns()
             }
@@ -1076,7 +1081,7 @@ impl Explorer
         let musicArtwork = .showsMusicArtwork()
         .forced      = forced
         .forcedBoard = board
-        if .mode == .Names or .mode == .Details
+        if .mode == .Details
         {
             .setMode(.Medium)
         }
@@ -1090,7 +1095,7 @@ impl Explorer
     private mtd showsMusicArtwork()->bool
     {
         let board = .listingBoard()
-        return .mode == .Names or .mode == .Details or board == .Covers or board == .Album
+        return .mode == .Details or board == .Covers or board == .Album
     }
 
     private mtd refreshMusicArtwork(previous: bool)
@@ -1276,11 +1281,9 @@ impl Explorer
     mtd viewName()->string
     {
         let text = appStrings()
-        switch .mode
+        if .mode == .Details
         {
-        case .Names:   return text.explore_Names
-        case .Details: return text.explore_Details
-        default:       break
+            return text.explore_Details
         }
 
         switch .listingBoard()
@@ -1342,8 +1345,9 @@ impl Explorer
         }
     }
 
-    // Shows or hides the listing.
-    mtd setShown(visible: bool, rememberFolder = true)
+    // Shows or hides the listing. With `animated`, it arrives like a page the reader comes back
+    // to, or fades out.
+    mtd setShown(visible: bool, rememberFolder = true, animated = false)
     {
         if not visible
         {
@@ -1359,13 +1363,20 @@ impl Explorer
 
         // A hidden Explorer keeps its queued events: the end of a listing or a preview it still
         // waits for must reach it, or the load would read as running once the page shows again.
-        if visible
+        if not visible
         {
-            .show()
+            .window.leavePage(me, animated)
         }
-        else
+        else if not .isLocallyVisible()
         {
-            .hide(keepActivities: true)
+            if animated
+            {
+                .window.enterPage(me, back: true)
+            }
+            else
+            {
+                .window.showPageStill(me)
+            }
         }
 
         .updateFolderSpinner(Time.monotonicMicroseconds())
@@ -3448,10 +3459,6 @@ impl Explorer
         defer .buildingColumns = false
 
         let header = .list.header
-
-        // In the list of names the name column stands for the page; its own width waits in
-        // `detailNameWidth`.
-        let fitted = .list.scrollWnd.flags.has(.DisableHorizontal)
         if keepWidths
         {
             let nameWidth = header.items.isEmpty() ? .columnWidths[0] : .ownNameWidth()
@@ -3460,7 +3467,7 @@ impl Explorer
                 .columnWidths[column] = header.itemWidthAt(cast(u32, position))
             }
 
-            .columnWidths[0] = fitted ? .detailNameWidth : nameWidth
+            .columnWidths[0] = nameWidth
         }
 
         header.clearColumns()
@@ -3472,15 +3479,7 @@ impl Explorer
             item.isClickable = explorerColumnSortable(id)
         }
 
-        if fitted
-        {
-            .fitNameColumn()
-        }
-        else
-        {
-            .fitDetailName()
-        }
-
+        .fitDetailName()
         .list.listView.invalidate()
         .requestDurations()
     }
@@ -3558,8 +3557,7 @@ impl Explorer
             .columnWidths[cast(u32, column)] = explorerColumnWidth(column)
         }
 
-        .detailNameWidth = explorerColumnWidth(.Name)
-        .columns         = {}
+        .columns = {}
         .buildColumns(keepWidths: false)
         .updateSortIndicators()
         .rememberView()
@@ -3643,22 +3641,13 @@ impl Explorer
         where result from entry =>
             entry.location.isEmpty() ? appStrings().explore_ThisFolder : entry.location.toString()
 
-    private mtd fitNameColumn()
-    {
-        let width = .list.listView.paddedClientRect().width
-        if width > 0 and .list.header.itemWidthForColumn(0) != width
-        {
-            .list.header.setItemWidthForColumn(0, width)
-        }
-    }
-
     // Chooses a view before any previews arrive, from the complete unfiltered listing and the width
     // of the cell.
     mtd resolvedMode()->ExplorerMode
     {
         if .search.active
         {
-            // Results come from several folders: a list of names alone would not tell them apart.
+            // Results come from several folders: only the details and the tiles a reader chose show them.
             return .modeChoice == .Small or .modeChoice == .Medium or .modeChoice == .Large ? .modeChoice : .Details
         }
 
@@ -3667,12 +3656,7 @@ impl Explorer
             return .modeChoice
         }
 
-        if .listing.isFileStore
-        {
-            return .Names
-        }
-
-        if .listing.isArchive
+        if .listing.isFileStore or .listing.isArchive
         {
             return .Details
         }
@@ -3731,8 +3715,8 @@ impl Explorer
         if .listingMatchesRequest
         {
             let previous = .mode
-            let anchor   = .grid.hovered
-            let onTile   = .isThumbnailView() and anchor < .shown.count and .grid.board != .Album
+            let anchor   = .isThumbnailView() and .grid.board != .Album ? .grid.sizeAnchor() : Swag.U64.Max
+            let onTile   = anchor < .shown.count
             let top      = onTile ? .grid.tileRect(anchor).y - .grid.scrollPos.y : 0
             let item     = onTile ? .shown[anchor] : .selected
             .applyMode(.resolvedMode())
@@ -3770,20 +3754,6 @@ impl Explorer
         let musicArtwork = .showsMusicArtwork()
         .mode = mode
         .refreshMusicArtwork(musicArtwork)
-        let namesOnly = .list.scrollWnd.flags.has(.DisableHorizontal)
-        if mode == .Names and not namesOnly
-        {
-            .detailNameWidth   = .ownNameWidth()
-            .narrowedNameWidth = 0
-            .list.scrollWnd.updateFlags(.DisableHorizontal)
-            .fitNameColumn()
-        }
-        else if mode != .Names and namesOnly
-        {
-            .list.header.setItemWidthForColumn(0, .detailNameWidth)
-            .list.scrollWnd.updateFlags(remove: .DisableHorizontal)
-        }
-
         .refreshQuietMenus()
 
         // Archive details keep their compression readings in a dedicated column.
@@ -3804,13 +3774,13 @@ impl Explorer
                       not .showingPlaces() and
                       .listingMatchesRequest and
                       not .failure.isLocallyVisible()
-        let rows = (.mode == .Names or .mode == .Details) and not .grid.rows
+        let rows = .mode == .Details and not .grid.rows
         .list.show(visible and rows)
         .archiveHeader.show(visible and .grid.rows)
         .scroll.show(visible and not rows)
     }
 
-    mtd isThumbnailView()->bool => not .listing.isFileStore and .mode != .Names and .mode != .Details
+    mtd isThumbnailView()->bool => not .listing.isFileStore and .mode != .Details
 
     private mtd clearFileDrag()
     {
@@ -4573,7 +4543,7 @@ impl Explorer
         let opening = wanted != Swag.U64.Max
         if not opening
         {
-            if .mode == .Names or .mode == .Details
+            if .mode == .Details
             {
                 if .selected >= .entries.count
                 {
@@ -5710,6 +5680,33 @@ impl ExplorerGrid
         .shuffleButton.show(album)
     }
 
+    // Returns the row that keeps its height on screen while the tiles change size: the one under the
+    // pointer, else the chosen one when it is on screen, else the first one when nothing is chosen.
+    mtd sizeAnchor()->u64
+    {
+        if .hovered < .explorer.shown.count
+        {
+            return .hovered
+        }
+
+        let range = .visibleRange()
+        for row in range.first until range.end
+        {
+            let tile = .tileRect(row)
+            if tile.y < .scrollPos.y + .flow.pinned(.scrollPos.y).bottom or tile.y >= .scrollPos.y + .clientRect().height
+            {
+                continue
+            }
+
+            if .explorer.selected >= .explorer.entries.count or .explorer.shown[row] == .explorer.selected
+            {
+                return row
+            }
+        }
+
+        return Swag.U64.Max
+    }
+
     // Returns where the tile of `row` stands in the grid.
     mtd tileRect(row: u64)->Math.Rectangle
     {
@@ -5757,12 +5754,16 @@ impl ExplorerGrid
 
         let start = .previewClock
         var options: AnimationOptions
-        options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+        options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_PageSeconds)
         options.easing   = .Linear
         .app().animator.cancel(.previewMotion)
         .previewMotion = .app().animator.animateF32(me, AnimationChannel.from("Scope.Grid.Previews"), start, start + 1, func(grid, value) { grid.previewClock = value }, options)
         return start
     }
+
+    // How much of the preview of `entry` has come in since it was published.
+    mtd previewOpacity(entry: *const ExplorerEntry)->f32 =>
+        .app().animator.isActive(.previewMotion) ? Math.saturate(.previewClock - entry.previewStart) : 1
 
     // The virtual grid supplies data and custom document previews; Gui owns the tile rendering.
     mtd paintTile(painter: *Painter, row: u64, tile: Math.Rectangle)
@@ -5849,6 +5850,7 @@ impl ExplorerGrid
         options.fit              = .Contain
         options.hovered          = hovered
         options.hoverOpacity     = .hoverOpacity
+        options.imageOpacity     = .previewOpacity(entry)
         options.selected         = .explorer.isSelected(index)
         options.selectionOpacity = index == .explorer.selected ? .selectionOpacity : 1
         options.focused          = index == .explorer.selected and .showsFocusRing()
@@ -5871,8 +5873,7 @@ impl ExplorerGrid
                 let shape: ThumbnailShape = grid.posters ? .Poster :
                                             (grid.board == .Covers ? .Square :
                                              (grid.explorer.previewAspect == ExplorerFilmPreviewAspect ? .Wide : .Grid))
-                let opacity = grid.app().animator.isActive(grid.previewMotion) ? Math.saturate(grid.previewClock - entry.previewStart) : 1
-                entry.framing.paint(grid, painter, entry.texture, tile, shape, grid.thumbnailPresentation(entry), opacity)
+                entry.framing.paint(grid, painter, entry.texture, tile, shape, grid.thumbnailPresentation(entry), grid.previewOpacity(entry))
                 return true
             }
 
@@ -6060,7 +6061,7 @@ impl ExplorerGrid
         painter.fillRoundRect(coverRect, radius, radius, colors.raised)
         if cover and cover.texture.width > 1
         {
-            cover.framing.paint(me, painter, cover.texture, coverRect, .Square, .Whole)
+            cover.framing.paint(me, painter, cover.texture, coverRect, .Square, .Whole, .previewOpacity(cover))
         }
         else
         {

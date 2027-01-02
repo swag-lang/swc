@@ -189,7 +189,7 @@ using Core, Gui, Pixel
     explorer.closeFilter()
     explorer.setMode(.Details)
     explorer.list.setColumnWidth(0, 284)
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     Swag.require(explorer.list.scrollWnd.flags.has(.DisableHorizontal))
     Swag.require(explorer.list.header.itemWidthForColumn(0) == explorer.list.listView.paddedClientRect().width)
     explorer.setMode(.Details)

@@ -53,7 +53,8 @@ using Core, Gui, Pixel
     window.openExplorer(scopeTestFixturePath("cpp"))
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
-    explorer.setMode(.Names)
+    explorer.columns.set(.Modified, false)     // The dates change with each run.
+    explorer.setMode(.Details)
     Swag.require(window.runCommand(SceneCommands.ExplorerPane))
     let content = unwrap workspace.scene()!.views[1].document
     Swag.require(content.home.isVacant() and content.home.empty!.openButton.isVisible())

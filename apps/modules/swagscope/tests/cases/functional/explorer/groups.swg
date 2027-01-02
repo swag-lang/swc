@@ -220,9 +220,9 @@ func createGroupedExplorer(host: *Testing.HeadlessHost)->*Explorer
         explorer.entries.add(datedEntry(name, GroupsToday, size: index * 2_000_000))
     }
 
-    for mode in [ExplorerMode.Names, .Details]
+    scope
     {
-        explorer.setMode(mode)
+        explorer.setMode(.Details)
         explorer.sortBy(cast(u32, ExplorerColumn.Type), false)
         explorer.window.applyLayout()
         Swag.require(groupsText(explorer.list.virtualSections()) == "PNG:0 | TXT:2")

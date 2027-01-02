@@ -9,6 +9,11 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+THREAD_SETTINGS = ('SWAG_RUNTIME_THREADS', 'GOMAXPROCS')
+COMPILER_OVERRIDES = ('GOFLAGS', 'GOOS', 'GOARCH', 'GOAMD64', 'CGO_ENABLED', 'RUSTFLAGS',
+                      'CARGO_ENCODED_RUSTFLAGS', 'RUSTC_WRAPPER', 'CC', 'CXX', 'CFLAGS',
+                      'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS', 'CPATH', 'LIBRARY_PATH', 'LD_LIBRARY_PATH')
+
 
 class SampleTrace:
     def __init__(self, path, root, compiler, tools, kernels, runs, cpu, mode):
@@ -27,6 +32,11 @@ class SampleTrace:
             'tracked_diff_sha256': self._diff_hash(root),
             'untracked_files': self._untracked(root),
             'platform': platform.platform(),
+            'cpu_model': self._cpu_model(),
+            'cpu_quota': self._read_limit('/sys/fs/cgroup/cpu.max'),
+            'memory_limit': self._read_limit('/sys/fs/cgroup/memory.max'),
+            'thread_settings': {name: os.environ.get(name) for name in THREAD_SETTINGS},
+            'compiler_overrides': {name: bool(os.environ.get(name)) for name in COMPILER_OVERRIDES},
             'affinity': sorted(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else None,
             'requested_cpu': cpu,
             'taskset': shutil.which('taskset'),
@@ -55,6 +65,24 @@ class SampleTrace:
         if go and go['path'] and 'go' not in self.data['missing_tools'] and not go['version'].get('stdout', '').startswith('go version '):
             self.data['missing_tools'].append('go')
         self.data['all_references_available'] = not self.data['missing_tools']
+
+    @staticmethod
+    def _read_limit(path):
+        try:
+            return Path(path).read_text(encoding='ascii').strip()
+        except OSError:
+            return None
+
+    @staticmethod
+    def _cpu_model():
+        try:
+            for line in Path('/proc/cpuinfo').read_text(encoding='utf-8').splitlines():
+                key, separator, value = line.partition(':')
+                if separator and key.strip() == 'model name':
+                    return value.strip()
+        except OSError:
+            pass
+        return platform.processor() or None
 
     @staticmethod
     def _diff_hash(root):

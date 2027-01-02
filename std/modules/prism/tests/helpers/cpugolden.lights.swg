@@ -83,6 +83,7 @@ func renderImage(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pr
 {
     renderer.settings = settings
     try renderer.upload(scene)
+    settleUploadedImages(renderer)
     var world: Prism.RenderWorld
     world.extract(scene)
 

@@ -1726,6 +1726,7 @@ internal impl Renderer
         }
 
         streaming.images.resize(imageFirst + scene.images.count)
+        streaming.planner?.demand.resize(streaming.images.count)
         streaming.maxSamplerAnisotropy = Math.min(.device.features().maxSamplerAnisotropy, .mapSampler.anisotropy)
         streaming.describeScene(scene, imageFirst, materialFirst, primitiveFirst, texelScales)
         for index in imageFirst until streaming.images.count where streaming.images[index].stage != .Idle

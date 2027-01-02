@@ -5,7 +5,7 @@ struct ExplorerFolderState
 {
     path:            String
     folder:          String
-    mode:            ExplorerMode = .Auto
+    mode:            s32          = cast(s32, ExplorerMode.Auto)     // An `ExplorerMode`, or a number a former version saved.
     forced:          bool
     board:           ExplorerBoard
     artwork:         ExplorerArtworkSource = .Online
@@ -30,13 +30,29 @@ impl ExplorerFolderState
 {
     mtd const matches(path, folder: string)->bool => Path.equals(.path, path) and .folder == folder
 
+    // Returns the saved choice. The list of names, which was zero, became the details.
+    mtd const savedMode()->ExplorerMode
+    {
+        if .mode == 0
+        {
+            return .Details
+        }
+
+        for mode in ExplorerModeValues where cast(s32, mode) == .mode
+        {
+            return mode
+        }
+
+        return .Auto
+    }
+
     func capture(explorer: *Explorer)->ExplorerFolderState
     {
         with var result: #returntype
         {
             .path            = explorer.listing.path
             .folder          = explorer.folder
-            .mode            = explorer.modeChoice
+            .mode            = cast(s32, explorer.modeChoice)
             .forced          = explorer.forced
             .board           = explorer.forcedBoard
             .artwork         = explorer.artworkSource
@@ -74,7 +90,7 @@ impl ExplorerFolderState
 
     mtd const apply(explorer: *Explorer)
     {
-        explorer.modeChoice            = cast(u32, .mode) < ExplorerModeValues.count ? .mode : .Auto
+        explorer.modeChoice            = .savedMode()
         explorer.forced                = .forced
         explorer.forcedBoard           = cast(u32, .board) < ExplorerBoardValues.count ? .board : .Grid
         explorer.artworkSource         = cast(u32, .artwork) < ExplorerArtworkSourceValues.count ? .artwork : .Online

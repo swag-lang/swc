@@ -8,7 +8,7 @@ struct LegacyViewerPreference
     viewer: String
 }
 
-private func encodeTestState(fields: Serialization.Value)->Array!{u8}
+internal func encodeTestState(fields: Serialization.Value)->Array!{u8}
 {
     let schema   = expect Guid128.parse("d388dd30-7075-44bc-8380-ae84e55b5fdb")
     var document = expect Serialization.Value.record(schema, 1)

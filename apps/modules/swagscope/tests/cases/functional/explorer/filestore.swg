@@ -51,7 +51,7 @@ func mediaStoreEntry(explorer: *Explorer, name: string)->u64
     let shard  = Path.combine(store, "objects", "c", "b")
     window.openExplorer(shard)
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     completeExplorer(ref host, explorer)
 
     Swag.require(explorer.listing.isFileStore and Path.equals(explorer.listing.path, store))

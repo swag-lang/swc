@@ -42,7 +42,7 @@ using Core, Gui
     window.onlineMusic  = false
     window.openExplorer(scopeTestFixtureDirectory())
     let explorer = unwrap window.explorer
-    explorer.setMode(.Names)
+    explorer.setMode(.Details)
     completeExplorer(ref host, explorer)
     Swag.require(window.isExploring() and button.isVisible())
     host.activateOptionRowWhenShown(appStrings().cmd_FullScreen)

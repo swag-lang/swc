@@ -198,6 +198,7 @@ private func checkWaterPlanarRefraction(gpu: IDevice)
     parts.add(#move stripes)
     placeMesh(ref scene, #move parts)
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var world: RenderWorld
     world.extract(ref scene)
 
@@ -249,6 +250,7 @@ func checkWaterReflectionEdge(gpu: IDevice)
     parts.add(#move post)
     placeMesh(ref scene, #move parts)
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var world: RenderWorld
     world.extract(ref scene)
 
@@ -303,6 +305,7 @@ func checkWaterOpticalPaths(gpu: IDevice)
     scene.materials.add(Material{baseColor: {1, 1, 1, 1}, unlit: true})
     placeMesh(ref scene, #move parts)
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var world: RenderWorld
     world.extract(ref scene)
 
@@ -381,6 +384,7 @@ func checkWaterOpticalPaths(gpu: IDevice)
     foregroundParts.add(#move foreground)
     placeMesh(ref scene, #move foregroundParts)
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     world.extract(ref scene)
 
     // Looking up from below, orthographic rays reach both surfaces on almost identical paths.
@@ -432,6 +436,7 @@ func checkWaterPerspectiveExtinction(gpu: IDevice)
     scene.materials.add(Material{baseColor: {0.8, 0.65, 0.5, 1}, unlit: true})
     placeMesh(ref scene, #move parts)
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var world: RenderWorld
     world.extract(ref scene)
 
@@ -493,6 +498,7 @@ func checkWaterTranslatedCaustics(gpu: IDevice)
         scene.materials.add(Material{baseColor: {0.58, 0.53, 0.45, 1}, unlit: true})
         placeMesh(ref scene, #move parts)
         expect renderer.upload(ref scene)
+        settleUploadedImages(ref renderer)
         var world: RenderWorld
         world.extract(ref scene)
         discard world.addLight({kind: .Directional, intensity: 3},
@@ -562,6 +568,7 @@ func checkWaterSpectrumTime(gpu: IDevice)
     scene.materials.add(Material{baseColor: {0.72, 0.50, 0.30, 1}, unlit: true})
     placeMesh(ref scene, #move pieces)
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var world: RenderWorld
     world.extract(ref scene)
     let target = expect gpu.createTarget({width: Width, height: Height})

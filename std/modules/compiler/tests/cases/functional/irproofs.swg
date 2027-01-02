@@ -1612,3 +1612,133 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
     expectOutput(Format.toString("%\n#main { Swag.print(run(0), run(1), run(2), run(3)) }", source), "29172917")
     expectOutput(Format.toString("%\n#main { Swag.print(run(2)) }", Format.toString(Pick, 31)), "31")
 }
+
+// A value different from the endpoint cannot reach it. A different exclusion cannot give that bound.
+#test
+{
+    for type in [IrType.I8, .I16]
+    {
+        let least = type == .I8 ? -128_s64 : -32768_s64
+        let most  = type == .I8 ? 127_s64 : 32767_s64
+        for excludeMinimum in [false, true]
+        {
+            var source: IrModule
+            var b       = IrWriter.start(ref source, "excludedEndpoint", .I64, [.I64])
+            let stop    = b.addBlock()
+            let proceed = b.addBlock()
+            let under   = b.addBlock()
+            let done    = b.addBlock()
+            let value   = b.op(.Truncate, type, 0)
+            b.branch(b.op(.Eq, type, value, b.integer(type, excludeMinimum ? least : 7)), stop, proceed)
+            b.begin(stop)
+            b.trap(.Overflow)
+            b.begin(proceed)
+            let negative = b.op(.Neg, type, value)
+            let result   = b.op(.Add, type, negative, b.integer(type, -1))
+            b.branch(b.op(.LtS, type, negative, result), under, done)
+            b.begin(under)
+            b.trap(.Overflow)
+            b.begin(done)
+            b.ret(b.op(.ExtendS, .I64, result))
+            Swag.require(verifyModule(ref source).isValid())
+            var module = source
+            var optimizer: Optimizer
+            let function = ref module.functions[0]
+            optimizer.graph.build(function)
+            discard optimizer.guards.run(function, ref optimizer.graph)
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(countOf(ref module, 0, .Branch) == (excludeMinimum ? 1 : 2))
+            for input in [least, least + 1, -1_s64, 0, 1, 7, most]
+            {
+                let args: [4] u64 = [cast #bit(u64, input), 0, 0, 0]
+                var before = IrInterpreter{module: ref source, steps: 100}
+                var after  = IrInterpreter{module: ref module, steps: 100}
+                Swag.require(before.run(0, args) == after.run(0, args) and before.trap == after.trap)
+            }
+        }
+    }
+}
+
+// Excluding an unsigned maximum makes the increment safe, but excluding a neighbor does not.
+#test
+{
+    for excludeMaximum in [false, true]
+    {
+        var source: IrModule
+        var b       = IrWriter.start(ref source, "excludedMaximum", .I64, [.I64])
+        let stop    = b.addBlock()
+        let proceed = b.addBlock()
+        let overflow = b.addBlock()
+        let done    = b.addBlock()
+        let value   = b.op(.Truncate, .I8, 0)
+        b.branch(b.op(.Eq, .I8, value, b.integer(.I8, excludeMaximum ? 255 : 254)), stop, proceed)
+        b.begin(stop)
+        b.trap(.Overflow)
+        b.begin(proceed)
+        let result = b.op(.Add, .I8, value, b.integer(.I8, 1))
+        b.branch(b.op(.LtU, .I8, result, value), overflow, done)
+        b.begin(overflow)
+        b.trap(.Overflow)
+        b.begin(done)
+        b.ret(b.op(.ExtendU, .I64, result))
+        Swag.require(verifyModule(ref source).isValid())
+        var module = source
+        var optimizer: Optimizer
+        let function = ref module.functions[0]
+        optimizer.graph.build(function)
+        discard optimizer.guards.run(function, ref optimizer.graph)
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countOf(ref module, 0, .Branch) == (excludeMaximum ? 1 : 2))
+        for input in 256_u64
+        {
+            let args: [4] u64 = [input, 0, 0, 0]
+            var before = IrInterpreter{module: ref source, steps: 100}
+            var after  = IrInterpreter{module: ref module, steps: 100}
+            Swag.require(before.run(0, args) == after.run(0, args) and before.trap == after.trap)
+        }
+    }
+}
+
+// An exclusion on one incoming path says nothing about another path to the join.
+#test
+{
+    var source: IrModule
+    var b       = IrWriter.start(ref source, "excludedOnOnePath", .I64, [.I64, .I64])
+    let tested  = b.addBlock()
+    let stop    = b.addBlock()
+    let join    = b.addBlock()
+    let under   = b.addBlock()
+    let done    = b.addBlock()
+    let value   = b.op(.Truncate, .I8, 0)
+    b.branch(b.op(.Eq, .I64, 1, b.integer(.I64, 0)), tested, join)
+    b.begin(tested)
+    b.branch(b.op(.Eq, .I8, value, b.integer(.I8, -128)), stop, join)
+    b.begin(stop)
+    b.trap(.Overflow)
+    b.begin(join)
+    let negative = b.op(.Neg, .I8, value)
+    let result   = b.op(.Add, .I8, negative, b.integer(.I8, -1))
+    b.branch(b.op(.LtS, .I8, negative, result), under, done)
+    b.begin(under)
+    b.trap(.Overflow)
+    b.begin(done)
+    b.ret(b.op(.ExtendS, .I64, result))
+    Swag.require(verifyModule(ref source).isValid())
+    var module = source
+    var optimizer: Optimizer
+    let function = ref module.functions[0]
+    optimizer.graph.build(function)
+    discard optimizer.guards.run(function, ref optimizer.graph)
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(countOf(ref module, 0, .Branch) == 3)
+    for input in 256_u64
+    {
+        for path in 2_u64
+        {
+            let args: [4] u64 = [input, path, 0, 0]
+            var before = IrInterpreter{module: ref source, steps: 100}
+            var after  = IrInterpreter{module: ref module, steps: 100}
+            Swag.require(before.run(0, args) == after.run(0, args) and before.trap == after.trap)
+        }
+    }
+}

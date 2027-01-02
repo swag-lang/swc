@@ -70,7 +70,16 @@ using Core, Gui
     host.advanceAnimations(0.04)
     let second = grid.previewArrival(false)
     Swag.require(first >= 0 and second > first and second < first + 1)
+
+    // The first preview is further in than the second; one shown before the batch stays whole.
+    let older = ExplorerEntry{previewStart: first}
+    let newer = ExplorerEntry{previewStart: second}
+    let shown = ExplorerEntry{}
+    host.advanceAnimations(0.04)
+    Swag.require(grid.previewOpacity(older) > grid.previewOpacity(newer) and grid.previewOpacity(newer) > 0)
+    Swag.require(grid.previewOpacity(older) < 1 and grid.previewOpacity(shown) == 1)
     host.finishAnimations()
+    Swag.require(grid.previewOpacity(newer) == 1)
     Swag.require(grid.previewClock >= second + 1 and not host.app.animator.isActive(grid.previewMotion))
 }
 

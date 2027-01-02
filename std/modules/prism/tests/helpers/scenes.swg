@@ -180,6 +180,7 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     if not current.lifetime
     {
         expect renderer.upload(ref scene)
+        settleUploadedImages(renderer)
         current.extract(ref scene)
     }
 

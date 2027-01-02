@@ -41,8 +41,8 @@ using Core, Gui, Pixel
     completeExplorer(ref host, explorer)
     Swag.require(header.sortColumn == 2 and header.sortDirection == .Descending)
 
-    explorer.setMode(.Names)
-    Swag.require(not header.isVisible() and explorer.list.isVisible())
+    explorer.setMode(.Medium)
+    Swag.require(not header.isVisible() and not explorer.list.isVisible())
     explorer.setMode(.Details)
     Swag.require(header.isVisible() and not explorer.list.isVisible())
 }

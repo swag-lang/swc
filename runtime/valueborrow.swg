@@ -56,6 +56,7 @@ private struct ValueBorrowRegistry
 private const ValueBorrowBlockShift = 6
 private const ValueBorrowBlockCells = 65536
 private const ValueBorrowBlockSpan  = 16
+const __ValueBorrowShortLimit        = (1_u64 << ValueBorrowBlockShift) + 1
 
 private struct ValueBorrowExtent
 {
@@ -495,11 +496,27 @@ func __valueBorrowIsApart(address: *void, size: u64)->bool
     const Block = 1_u64 << ValueBorrowBlockShift
 
     // Even from the last byte of a block a write of Block + 1 still fits.
-    if size > Block + 1 and (size > 2 * Block or size > 2 * Block - (cast(u64, address) & (Block - 1)))
+    if size <= Block + 1 { return __valueBorrowIsApartSmall(address) }
+    return __valueBorrowIsApartLarge(address, size)
+}
+
+// The caller has already checked that the write is larger than the short filter's limit.
+#[Swag.Inline]
+func __valueBorrowIsApartLarge(address: *void, size: u64)->bool
+{
+    const Block = 1_u64 << ValueBorrowBlockShift
+    if size > 2 * Block or size > 2 * Block - (cast(u64, address) & (Block - 1))
     {
         return false
     }
 
+    return __valueBorrowIsApartSmall(address)
+}
+
+// For a write no larger than [[Swag.__ValueBorrowShortLimit]], one cell covers all of its bytes.
+#[Swag.Inline]
+func __valueBorrowIsApartSmall(address: *void)->bool
+{
     let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
     return known != 0 and valueBorrowBlockIsClear(cast(*ValueBorrowExtent, known), cast(u64, address))
 }

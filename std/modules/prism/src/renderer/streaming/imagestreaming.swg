@@ -337,6 +337,22 @@ internal struct ImageStreaming
 
 internal impl ImageStreaming
 {
+    // Whether every image that streams is a decoded one that is published, whose textures then only change
+    // with `changes`.
+    mtd const holdsPublishedDecodedImages()->bool
+    {
+        for index in .active.items
+        {
+            let image = ref .images[index]
+            if not image.decodedImage or image.stage != .Complete
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Background decode lanes follow the processors available to this process.
     func decodeWorkerCount()->u32 => Hardware.processorShare(1)
 

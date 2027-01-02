@@ -1319,6 +1319,17 @@ interface IPipelineAdoption
         where ends me
 }
 
+// Reports a pipeline that a background lane still builds, to a caller that must not wait for it.
+//
+// The creation has asked for the pipeline: the same call succeeds once it is built.
+struct PipelinePendingError
+{
+    public
+    {
+        using base: Swag.BaseError
+    }
+}
+
 // Describes a background pipeline request on the device that owns it.
 enum PipelineReadiness
 {

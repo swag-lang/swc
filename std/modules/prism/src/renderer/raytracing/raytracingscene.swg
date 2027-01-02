@@ -39,7 +39,7 @@ struct RayTracingScene
     placed:           u32     // Instances of the top level of the frame.
     instanceRevision: u64     // Instance table these placements represent.
     geometryRevision: u64     // Published software geometry checked for this instance table.
-    incompleteProxies: bool   // A placed software proxy has no native bottom level yet.
+    incompleteProxies: bool   // No placed primitive has its native bottom level yet: the rays trace the software scene.
     instanceBuffer:   BufferHandle             // An AccelerationInstance per placement.
     top:              AccelerationStructureHandle
     topAddress:       u64      // Device address of the top level.
@@ -699,19 +699,12 @@ impl RayTracingScene
             break
         }
 
-        for instance in scene.ordered
-        {
-            // The shader chooses one traversal for the scene. A masked placeholder
-            // can stand for an empty primitive, but hides a published software proxy.
-            if not .bottomOf(instance.primitive).isValid() and scene.primitives[instance.primitive].triangleCount
-            {
-                .incompleteProxies = true
-                return
-            }
-        }
-
+        // The shader chooses one traversal for the scene, and the software one can cost twenty times the other. While the device
+        // builds the bottom level of a proxy, a masked placeholder stands for it: its rays miss it for a few frames, as
+        // they did before it arrived, and the others stay on the device.
         if not anyBottom.isValid()
         {
+            .incompleteProxies = true
             return
         }
 

@@ -13,6 +13,7 @@ private struct SceneBindings
     dataEntries:    Array!{Descriptor}
     textureBytes:   u64
     decodedImages:  Array!{maybe *DecodedImageCook}
+    needsPlaceholders: bool                  // Some images show a neutral texture until they are published.
 }
 
 // Owns the decoded pixels until the streaming loader finishes or cancels the cook.
@@ -157,7 +158,7 @@ impl Renderer
             }
         }
 
-        .releaseScene()
+        .releaseScene(keepPlaceholders: bindings.needsPlaceholders)
         defer #fail .releaseScene()
         .primitives     = #move geometry.primitives
         .meshFirst      = #move geometry.meshFirst
@@ -180,6 +181,7 @@ impl Renderer
             defer .frameProfiler.endJob(starting)
             try .startStreaming(scene, uses.toSlice(), texelScales: geometry.texelScales.toSlice(), decodedImages: bindings.decodedImages.toSlice())
         }
+        let describing = .frameProfiler.beginJob("upload scene tables", profileParent)
         .bakedIrradianceTable.describe(me, scene)
         try .bakedLightVolume.upload(me, ref scene.bakedLightVolume)
         .uploadedTextureBytes += .bakedLightVolume.bytes
@@ -247,6 +249,8 @@ impl Renderer
 
         try .marks.append(.device, scene, 0, 0, .defaultMaterial)
         try .deformation.addSkins(.device, scene)
+
+        .frameProfiler.endJob(describing)
 
         // The probes trace with ray queries wherever the device has them, whatever the quality
         // level. A blended material also requests hardware visibility, which changes nothing
@@ -317,9 +321,17 @@ impl Renderer
             try .queueStreamedBaseMaterials(scene)
         }
 
-        .startMeshStreaming(scene, proxyBound, variantMaterialCount: .defaultMaterial)
+        scope
+        {
+            let starting = .frameProfiler.beginJob("start mesh streaming", profileParent)
+            defer .frameProfiler.endJob(starting)
+            .startMeshStreaming(scene, proxyBound, variantMaterialCount: .defaultMaterial)
+        }
+
         if traced
         {
+            let tracing = .frameProfiler.beginJob("upload traced scene", profileParent)
+            defer .frameProfiler.endJob(tracing)
             var deferred = false
             if let streaming = .meshStreaming
             {
@@ -330,7 +342,8 @@ impl Renderer
                 }
             }
 
-            try .rayScene.upload(.device, scene, me)
+            // A scene that streams already enters by parts: none of them has to hold its first frame.
+            try .rayScene.upload(.device, scene, me, later: deferred and .deferredPipelines != null)
             if hardware and RayTracingScene.isSupported(.device)
             {
                 if let vulkan = .deferredPipelines where .interactiveAccelerationWarmup and
@@ -752,7 +765,8 @@ impl Renderer
 internal impl Renderer
 {
     // Releases the GPU copy of the uploaded scene, which no frame in flight may read.
-    mtd releaseScene()
+    // `keepPlaceholders` keeps the neutral textures that the next scene was prepared with.
+    mtd releaseScene(keepPlaceholders = false)
     {
         .releaseVirtualTextures()
         if .device is VulkanDevice as vulkan
@@ -796,11 +810,10 @@ internal impl Renderer
             .imageStreaming.cookGeneration = .cookGeneration
         }
 
-        if .meshStreaming
+        if let meshes = .meshStreaming
         {
             .rayScene.releaseReadyProxySources()
-            .meshStreaming.clear()
-            .meshStreaming.cookGeneration = .cookGeneration
+            .releaseMeshStreaming(meshes)
         }
 
         .imageStreaming?.localFiles.reopenAll()
@@ -850,7 +863,7 @@ internal impl Renderer
             .releaseImageTexture(texture, .dataEntries[index])
         }
 
-        for ref placeholder in .imagePlaceholders
+        for ref placeholder in .imagePlaceholders where not keepPlaceholders
         {
             .device.destroyDescriptor(placeholder.entry)
             .device.destroyTexture(placeholder.texture)
@@ -1354,6 +1367,16 @@ private impl Renderer
                 source.image = image
             }
             result.decodedImages[index] = source
+            result.needsPlaceholders    = true
+        }
+
+        // Create them while the active scene is still there: a device that refuses one refuses the upload.
+        if result.needsPlaceholders
+        {
+            for kind in TexturePlaceholder
+            {
+                discard try .imagePlaceholder(kind)
+            }
         }
 
         return result

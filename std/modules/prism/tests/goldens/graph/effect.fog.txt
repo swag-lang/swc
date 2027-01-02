@@ -222,7 +222,7 @@ pipelines
   P15: compute
   P16: compute
   P17: compute
-  P18: graphics, cull None, front CounterClockwise, depth off, blend Alpha, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1+depth
+  P18: graphics, cull None, front CounterClockwise, depth off, blend Alpha, bias 0.0000/0.0000, color write, a2c off, target Rgba16Floatx1+depth s1
   P19: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
 totals: 19 live passes, 8 draws, 224 triangles, 13 dispatches
   queries: 38 timestamps, 19 resets (a pass has two timestamps and one reset unless listed)

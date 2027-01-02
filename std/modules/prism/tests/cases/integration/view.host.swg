@@ -475,9 +475,9 @@ func takeHostFrame(view: *View, device: *VulkanDevice, serial: u64)->BorrowedVie
     Swag.require(capture.phase == .Complete, capture.error)
     let metadata = expect File.readAllText(Path.combine(capture.directory, "capture.json"))
     let timeline = expect File.readAllText(capture.timeline)
-    Swag.require(Utf8.contains(metadata, "\"publication_events\":2,\"skipped_publication_events\":0"))
+    Swag.require(Utf8.contains(metadata, "\"publication_events\":2,\"overwritten_publication_events\":0"))
     Swag.require(Utf8.contains(metadata, "\"presentation_events\":1"))
-    Swag.require(Utf8.contains(metadata, "\"take_events\":1,\"skipped_take_events\":0"))
+    Swag.require(Utf8.contains(metadata, "\"take_events\":1,\"overwritten_take_events\":0"))
     Swag.require(Utf8.contains(timeline, "\"cat\":\"publication\",\"ph\":\"I\""))
     Swag.require(Utf8.contains(timeline, "\"cat\":\"take\",\"ph\":\"I\""))
 }

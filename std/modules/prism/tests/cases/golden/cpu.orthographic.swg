@@ -50,6 +50,7 @@ func settle(scene: *const Scene, settings: RenderSettings, camera: OrbitCamera, 
     defer rig.close()
     rig.renderer.settings = settings
     try rig.renderer.upload(scene)
+    settleUploadedImages(rig.renderer)
     var world: RenderWorld
     world.extract(scene)
     let grid = Memory.new!{DebugDraw.Grid}()

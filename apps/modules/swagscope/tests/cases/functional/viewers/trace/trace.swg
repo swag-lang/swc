@@ -156,6 +156,41 @@ using Core, Gui, Gui.Testing, Core.Errors, Viewers.Trace
     Swag.require(trace.eventName({0, 1}) == "Paint – title")
 }
 
+// A Prism capture whose oldest measures were replaced says so on a track of its own, in words.
+#test
+{
+    const Trace = """
+        {"traceEvents":[
+        {"ph":"M","name":"process_name","pid":3,"tid":0,"args":{"name":"Frames"}},
+        {"ph":"M","name":"thread_name","pid":3,"tid":5,"args":{"name":"Capture"}},
+        {"ph":"X","name":"Incomplete: older measures replaced","cat":"capture","pid":3,"tid":5,"ts":0,"dur":2500000,"args":{"replaced_frame_timings":12,"replaced_streaming_spans":3456}}
+        ]}
+
+        """
+    let path = Testing.tempFilePath("scope-trace-incomplete-", ".json")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, Trace)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view      = assume cast(*Panel, window.currentView)
+    let timeline  = unwrap view.timeline
+    let inspector = unwrap view.inspector
+    let track     = fixtureTrack(timeline, "Capture")
+    window.sendCommandEvent(TraceCommands.Select, [Format.toString("track: %", track), "event: 0"])
+    Swag.require(inspector.isLocallyVisible() and inspector.title == "Incomplete: older measures replaced")
+    var frames, spans: bool
+    for ref row in inspector.rows
+    {
+        frames = frames or (row.label == "Frame timings replaced" and row.value == "12")
+        spans  = spans or (row.label == "Streaming events replaced" and row.value == "3456")
+    }
+
+    Swag.require(frames and spans)
+}
+
 #test
 {
     var host: Testing.HeadlessHost

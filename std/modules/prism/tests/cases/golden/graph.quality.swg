@@ -75,6 +75,7 @@ func qualityGolden(name: string, quality: RenderQuality)
     renderer.settings.gpuCulling  = false
     renderer.settings.meshShaders = true
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     renderer.setMeshLevelError(0)
     renderer.setMeshLevelFade(0)
 

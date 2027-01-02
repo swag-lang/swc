@@ -23,6 +23,17 @@ impl Renderer
         return try .advanceStreaming(ref .frameProfiler, viewDemandOnly, onlyPending: true)
     }
 
+    // Waits until the decoded images of the last upload are on the device, for a caller
+    // that draws each picture once.
+    internal mtd publishDecodedImages() fail
+    {
+        while .imageStreaming and not .imageStreaming.holdsPublishedDecodedImages()
+        {
+            discard try .serviceStreaming()
+            Threading.Thread.sleep(1_ms)
+        }
+    }
+
     // Reports whether nothing the streaming started is still on its way. This includes loads,
     // decodes, headers, pack retirements, texture preparations, transfers, proxy builds, level
     // crossfades and residency plans with changes to publish.
@@ -821,7 +832,7 @@ internal impl Renderer
     // Inspect the device and planner records only at a boundary where no frame job owns them.
     mtd streamingNeedsService()->bool
     {
-        if .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None or .hasPendingStreamingBudget() or (.imageStreaming?.uploads.exceedsIdle() orelse false)
+        if .retiredMeshes.count or .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None or .hasPendingStreamingBudget() or (.imageStreaming?.uploads.exceedsIdle() orelse false)
         {
             return true
         }
@@ -1017,6 +1028,7 @@ internal impl Renderer
 
     mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
     {
+        .collectRetiredMeshes()
         .meshStreaming?.pageUploads.trimIdle()
         .imageStreaming?.uploads.trimIdle()
         let work = .profileCapture?.beginWork("Publish streamed assets") orelse ProfileWork{}

@@ -182,7 +182,7 @@ internal impl Renderer
             gpu.shown = gpu.shown or
                         pipelines.awaited == PipelineCache.Missing or
                         not .pipelineAdoption or
-                        .visibilityTiles.ready()
+                        .resolvesVisibility()
         }
 
         return ready
@@ -196,7 +196,7 @@ internal impl Renderer
         return resolve == PipelineCache.Missing or
                gpu.shown or
                not .deferredPipelines or
-               (.pipelineAdoption and not .visibilityTiles.ready()) or
+               (.pipelineAdoption and not .resolvesVisibility()) or
                try .materialPipelineReady(resolve, ref .pipelines, optional: true) or
                .deferredPipelines.isCompiling(.pipelines.handle(resolve)) or
                .deferredPipelines.isCompiling(.pipelines.handle(try .surfaceCaptureOf(resolve)))
@@ -609,7 +609,9 @@ internal impl Renderer
             {
                 let own    = try .pipelineFor(gpu, .Opaque, mirrored, false, false, paged, profileParent: drawsMark)
                 let guides = try .unrecordedGBuffer(gpu, pipelines, true, mirrored, false, false, paged)
-                let isOwn  = .isOwnShading(own, resolve) and
+                let ready  = try .materialPipelineReady(own, ref .pipelines, optional: true)
+                let isOwn  = ready and
+                             .isOwnShading(own, resolve) and
                              (not .materialOnceActive or
                               guides == PipelineCache.Missing or
                               (.isOwnShading(guides, resolve) and .pipelines.key(guides).textureMask() == .pipelines.key(resolve).textureMask()))
@@ -619,7 +621,8 @@ internal impl Renderer
                 }
                 else
                 {
-                    shading = own
+                    // The base shading, which is ready, stays until this one is.
+                    shading = ready ? own : shading
                     gbuffer = guides
                 }
             }

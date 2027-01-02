@@ -788,14 +788,16 @@ private impl Renderer
     }
 
     // Streamed casters, camera-selected levels and caller-owned textures need
-    // finer invalidation than the static world's revisions provide.
+    // finer invalidation than the static world's revisions provide. Published decoded
+    // images only change when their count of changes does.
     mtd retainViewShadowAtlas(world: *const RenderWorld, request: *const RenderView)
     {
         let eligible = request.settings.shadows.enabled and
                        not request.settings.shadows.virtual.enabled and
-                       not .imageStreaming and not .meshStreaming and not .meshLevels.count and
+                       (not .imageStreaming or .imageStreaming.holdsPublishedDecodedImages()) and
+                       not .meshStreaming and not .meshLevels.count and
                        not request.textures.count and not .thinShadows
-        .shadows.retainStaticWorld(world, eligible)
+        .shadows.retainStaticWorld(world, eligible, .imageStreaming ? .imageStreaming.changes : 0)
     }
 
     // Gives the renderer the state of the view of `request`, its settings and the textures it binds

@@ -91,6 +91,7 @@ func workshop()->Scene
     rig.renderer.settings.samples = 4
     let scene = workshop()
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var world: RenderWorld
     world.extract(ref scene)
     var camera = orbit(ref scene, 35, 20)

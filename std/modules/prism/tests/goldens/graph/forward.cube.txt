@@ -40,7 +40,7 @@ pipelines
 totals: 3 live passes, 3 draws, 25 triangles, 0 dispatches
   queries: 6 timestamps, 3 resets (a pass has two timestamps and one reset unless listed)
 device
-  textures 8
+  textures 13
     1x Depth32Float 1x1 levels 1
     1x Rgba16Float 128x128 Cube levels 6 renderable
     1x Rgba16Float 128x128 Cube levels 8 renderable
@@ -48,6 +48,8 @@ device
     1x Rgba16Float 64x64 Cube levels 5 renderable
     1x Rgba32Float 64x64 levels 1
     1x Rgba32Float 9x1 levels 1 renderable
+    3x Rgba8 1x1 levels 1
+    2x Rgba8Srgb 1x1 levels 1
     1x Rgba8Srgb 2x2 levels 2
   targets 2
     1x Rgba16Float 64x64 s1 sampled
@@ -61,4 +63,4 @@ device
     2x Upload 4096 bytes Storage
     2x Upload 41856 bytes Storage | CopySource
   pipelines 12, samplers 8, query pools 2, heaps 1, acceleration structures 0
-  descriptors: 9 textures, 8 samplers, 8 buffers, 0 storage textures
+  descriptors: 14 textures, 8 samplers, 8 buffers, 0 storage textures

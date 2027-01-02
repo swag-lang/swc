@@ -16,6 +16,7 @@ const PanelSize = 48_u32
     let gpu   = rig.gpu
     var scene = expect Prism.Scene.load(testFixturePath("cube.glb"))
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var world: Prism.RenderWorld
     world.extract(ref scene)
 

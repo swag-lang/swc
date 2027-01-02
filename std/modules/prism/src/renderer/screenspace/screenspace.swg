@@ -430,7 +430,7 @@ impl ScreenSpaceLighting
     {
         return {shaders: {vertex: CoverScreenSwag, fragment: FogComposeSwag, name: "volumetricfog.compose"},
                 cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
-                attachments: {color: .Rgba16Float},
+                attachments: {color: .Rgba16Float, samples: 1},
                 pushConstantBytes: cast(u32, #sizeof(Shading.FogComposePush))}
     }
 

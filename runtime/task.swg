@@ -58,7 +58,7 @@ private func runInScope(cancelScope: maybe *CancelScope, body: func||(), priorit
 // How urgently a task's body competes for the processor with the rest of the process.
 enum TaskPriority
 {
-    Normal         // As urgent as the code that submitted it.
+    Normal         // As urgent as the code that submitted it: the work of a background task is background work too.
     Background     // Yields to interactive work: the thread running it drops below normal priority.
 }
 
@@ -395,9 +395,9 @@ internal func runTaskBody(body: func||(), priority: TaskPriority)
         return
     }
 
-    let previous = __hostThreadEnterBackground()
+    let previous = enterPriority(background: true)
     runIsolated(body)
-    __hostThreadLeaveBackground(previous)
+    leavePriority(previous)
 }
 
 // A helped child is a separate computation, even when its caller is handling or unwinding an

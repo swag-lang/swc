@@ -447,6 +447,11 @@ impl IDevice for VulkanDevice
             return try .createMeshPipeline(desc)
         }
 
+        if .pipelinesLater
+        {
+            try .requireBuilt(.queueGraphicsPipeline(desc), desc.shaders.name)
+        }
+
         for attribute in desc.attributes where attribute.slot >= MaxVertexSlots
         {
             fail Errors.BadParameterError{"vertex buffer slots must be below 8"}
@@ -546,6 +551,11 @@ impl IDevice for VulkanDevice
     {
         let desc = try given.resolved()
 
+        if .pipelinesLater
+        {
+            try .requireBuilt(.queueComputePipeline(desc), desc.shaders.name)
+        }
+
         // A pipeline prepared from the same stage was built off this thread.
         let stage    = .computeStage(try requiredStage(desc.shaders.compute))
         var prepared = .takePrepared(true, preparedKey(stage.source(), {}, desc.shaders.name), null)
@@ -568,7 +578,11 @@ impl IDevice for VulkanDevice
         }
         .cancelCook(pipeline.id)
         .reload.forget(resourceSlot(pipeline.id))
-        .discardPipeline(owned)
+        if not .keepPrepared(owned)
+        {
+            .discardPipeline(owned)
+        }
+
         deref owned = {}
         .freePipelines.add(resourceSlot(pipeline.id))
     }
@@ -1161,6 +1175,12 @@ internal impl VulkanDevice
 
     mtd destroyPipelineNow(pipeline: *VulkanPipeline)
     {
+        if let request = pipeline.prepared
+        {
+            Memory.delete(request)
+            pipeline.prepared = null
+        }
+
         .vkd.vkDestroyShaderModule(.device, pipeline.vertex, null)
         .vkd.vkDestroyShaderModule(.device, pipeline.fragment, null)
         .vkd.vkDestroyShaderModule(.device, pipeline.task, null)

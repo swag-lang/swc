@@ -224,6 +224,7 @@ namespace Swag
         frame.hasError              = cxt.hasError
         frame.allocator             = cxt.allocator
         frame.cancelScope           = cxt.cancelScope
+        frame.background            = cxt.background
 
         cxt.panic      = ref catchPanicHook
         cxt.panicCatch = ref frame
@@ -266,6 +267,7 @@ namespace Swag
             .panicStackCount = 0
             .panicCatch      = null
             .cancelScope     = null
+            .background      = false
         }
     }
 }
@@ -283,6 +285,7 @@ private struct PanicCatchFrame
     hasError:              u32
     allocator:             maybe IAllocator
     cancelScope:           maybe *CancelScope
+    background:            bool
 }
 
 #[Swag.NoReturn]
@@ -312,6 +315,10 @@ private func catchPanicHook(message: maybe string, loc: SourceCodeLocation)
     // They can also have installed an allocator, or be in a task that this thread ran.
     cxt.allocator   = frame.allocator
     cxt.cancelScope = frame.cancelScope
+    if cxt.background != frame.background
+    {
+        discard enterPriority(frame.background)
+    }
 
     frame.caught.raised = true
     __valueBorrowReset(frame.valueBorrowCheckpoint)

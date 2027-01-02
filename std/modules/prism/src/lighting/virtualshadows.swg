@@ -610,6 +610,24 @@ impl VirtualShadowMaps
                 pushConstantBytes: 32}
     }
 
+    // Reports whether the device still builds the pipelines that [[prepareGpu]] creates at the first frame.
+    mtd buildsGpu(device: IDevice)->bool
+    {
+        if .markPipeline.isValid()
+        {
+            return false
+        }
+
+        var compute: Array!{ComputePipelineDesc}
+        compute.add(markDesc())
+        for mode in PageModeCount
+        {
+            compute.add(pageDesc(mode))
+        }
+
+        return buildsPipelines(device, compute.toSlice(), [copyDesc(false), copyDesc(true)])
+    }
+
     // Creates the pipelines of the passes, the state the GPU keeps across frames, the marks and the
     // frame records of the page slots.
     mtd prepareGpu(device: IDevice) fail

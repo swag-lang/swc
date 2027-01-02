@@ -113,7 +113,7 @@ private impl ProgramJudge
         }
 
         let runtime = program.hasRuntime ? 0_u32 : runtimeScope(program)
-        for name in ["__openBorrow", "__guardWrite", "__guardRange"] where runtime != 0
+        for name in ["__openBorrow", "__guardWrite", "__guardWriteSmall", "__guardRange"] where runtime != 0
         {
             let symbol = program.find(runtime, program.names.intern(name))
             if symbol != 0

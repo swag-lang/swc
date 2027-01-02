@@ -125,6 +125,7 @@ internal struct ProfileSeries
     measure: ProfileMeasure
     name:    string = ""     // Interned name of the pass or job; empty for a total.
     values:  [FrameProfiler.HistoryFrames] f32     // Samples, in milliseconds.
+    order:   [FrameProfiler.HistoryFrames] f32     // The same samples, in ascending order.
     count:   u32             // Samples held.
     next:    u32             // Place of the next sample.
     frame:   u64             // One more than the frame of the last sample.
@@ -826,7 +827,7 @@ internal impl FrameProfiler
 
         for ref series in .series where series.frame == sample
         {
-            series.stats = summarize(series.values[0 until series.count])
+            series.stats = summarize(series.order[0 until series.count])
         }
 
         stats.recentFrame        = .seriesOf(.Frame, "").stats
@@ -857,14 +858,53 @@ internal impl FrameProfiler
         if series.frame == sample
         {
             let lastIndex = (series.next + FrameProfiler.HistoryFrames - 1) % FrameProfiler.HistoryFrames
+            let previous = series.values[lastIndex]
             series.values[lastIndex] += cast(f32, value)
+            reorder(series.order[0 until series.count], previous, series.values[lastIndex])
             return
         }
 
+        let previous = series.values[series.next]
         series.values[series.next] = cast(f32, value)
+        if series.count < FrameProfiler.HistoryFrames
+        {
+            series.order[series.count] = Swag.F32.Inf
+            series.count += 1
+            reorder(series.order[0 until series.count], Swag.F32.Inf, cast(f32, value))
+        }
+        else
+        {
+            reorder(series.order[0 until series.count], previous, cast(f32, value))
+        }
+
         series.next  = (series.next + 1) % FrameProfiler.HistoryFrames
-        series.count = Math.min(series.count + 1, FrameProfiler.HistoryFrames)
         series.frame = sample
+    }
+
+    // Replaces `previous`, one of the values of `order`, by `value`, and keeps the ascending order.
+    // Every pass and job has a series: sorting each again at every frame would cost more than most
+    // of what they measure.
+    private func reorder(order: [..] f32, previous, value: f32)
+    {
+        var index = 0_u64
+        while index + 1 < order.count and order[index] < previous
+        {
+            index += 1
+        }
+
+        while index + 1 < order.count and order[index + 1] < value
+        {
+            order[index] = order[index + 1]
+            index += 1
+        }
+
+        while index and order[index - 1] > value
+        {
+            order[index] = order[index - 1]
+            index -= 1
+        }
+
+        order[index] = value
     }
 
     // Returns the series of `measure` for `name`, adding it the first time.
@@ -901,31 +941,27 @@ internal impl FrameProfiler
 // is not later.
 private func milliseconds(start, end: u64)->f64 => end > start ? cast(f64, end - start) / 1_000_000.0 : 0
 
-// Returns the summary of `values`.
-private func summarize(values: [..] const f32)->TimingStats
+// Returns the summary of the values of `order`, which ascend.
+private func summarize(order: [..] const f32)->TimingStats
 {
     var result: #returntype
-    if not values.count
+    let count = order.count
+    if not count
     {
         return result
     }
 
-    var sorted: [FrameProfiler.HistoryFrames] f64
-    var total:  f64 = 0
-    for value, index in values
+    var total = 0_f64
+    for value in order
     {
-        sorted[index] = cast(f64, value)
-        total         += cast(f64, value)
+        total += value
     }
 
-    let count = values.count
-    let order = sorted[0 until count]
-    Slice.sort(order)
     result.samples = cast(u32, count)
     result.minimum = order[0]
     result.maximum = order[count - 1]
     result.mean    = total / cast(f64, count)
-    result.median  = count % 2 == 1 ? order[count / 2] : (order[count / 2 - 1] + order[count / 2]) / 2
+    result.median  = count % 2 == 1 ? order[count / 2] : (cast(f64, order[count / 2 - 1]) + order[count / 2]) / 2
     result.p95     = order[(count * 95 + 99) / 100 - 1]
     return result
 }

@@ -90,9 +90,25 @@ const BorrowText = """
     #[Swag.NoInline]
     func __guardWrite(address: *void, size: u64, location: maybe *const SourceCodeLocation)->bool
     {
+    if size <= __ValueBorrowShortLimit { return __guardWriteSmall(address, size, location) }
     if __isInterpreted == 0
     {
-    if __valueBorrowIsApart(address, size) { return true }
+    if __valueBorrowIsApartLarge(address, size) { return true }
+    return __valueBorrowStore(address, size, location)
+    }
+
+    if not location { return false }
+    __guardHeld(cast(u64, address), size, location)
+    return false
+    }
+
+    // The caller has proved that the write fits in the short filter's covered range.
+    #[Swag.NoInline]
+    func __guardWriteSmall(address: *void, size: u64, location: maybe *const SourceCodeLocation)->bool
+    {
+    if __isInterpreted == 0
+    {
+    if __valueBorrowIsApartSmall(address) { return true }
     return __valueBorrowStore(address, size, location)
     }
 

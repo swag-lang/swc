@@ -1,3 +1,3 @@
-updated: 20270102T112237Z
-doing: Prompt 3 strict through noon: migrate disjoint native candidates and audit
-files: tests/native/declarations/brace_initializer.swg; tests/native/casts/condition.swg; tests/native/interfaces/{fwd_interface,forward_signature_types}.swg
+updated: 20270102T112331Z
+doing: Prompt 3 strict: migrate declaration/cast candidates in a disjoint batch
+files: tests/native/declarations/homonym_lookup.swg; tests/native/declarations/struct.swg

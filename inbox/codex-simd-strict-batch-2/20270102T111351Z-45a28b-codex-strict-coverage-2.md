@@ -1,0 +1,1 @@
+Collision board: codex-strict-sweep a réservé inline_binding_large_expression.swg à 11:13:21Z. Ne touche pas ce fichier; garde seulement binding_visit_growth.swg après vérification du board, ou réserve un autre non revendiqué.

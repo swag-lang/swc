@@ -164,3 +164,42 @@ using Core, Core.Math, Core.Errors
     Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
     Swag.require(not mirror.isMoving(handle.slot) and mirror.boxes[handle.slot].extent == before.extent)
 }
+
+// The surfaces of the meshes that answer to the wind have a resolve of their own, and the still ones one without its code.
+#test
+{
+    var backend: RecordingDevice
+    let gpu:     IDevice = ref backend
+    var renderer         = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    var scene:   Scene
+    for _ in 2
+    {
+        var primitive: Primitive
+        primitive.positions.add([Vector3{0, 0, 0}, {1, 0, 0}, {0, 2, 0}])
+        primitive.indices.add([0_u32, 1, 2])
+        var mesh: Mesh
+        mesh.primitives.add(#move primitive)
+        scene.meshes.add(#move mesh)
+    }
+
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    renderer.applyWorldWind(ref world)
+    Swag.require(not renderer.primitives[0].sways and not renderer.primitives[1].sways)
+    expect world.setMeshWind(1, {0.5, 0.125})
+    renderer.applyWorldWind(ref world)
+    Swag.require(not renderer.primitives[0].sways and renderer.primitives[1].sways)
+
+    var still = ShaderKey.forPass(renderer.primitives[0].key, .VisibilityResolve, false, false)
+    var bent  = still
+    bent.wind = true
+    Swag.require(not still.matches(bent) and bent.sharesLook(still) and not still.sharesLook(bent))
+    let stillStages = surfaceStages(still, false, false, true, false, false, capture: true)
+    let bentStages  = surfaceStages(bent, false, false, true, false, false, capture: true)
+    Swag.require(stillStages.fragment != bentStages.fragment)
+
+    var cache: PipelineCache
+    let index = cache.add(still, {})
+    Swag.require(cache.find(still) == index and cache.find(bent) == PipelineCache.Missing)
+}

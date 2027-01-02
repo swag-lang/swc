@@ -202,6 +202,18 @@ internal impl Renderer
         if shades or (pass == .GBuffer and not motionOnly) or .materials[gpu.material].displaced
         {
             key.materialShader = .materials[gpu.material].materialShader
+            key.relief         = .materials[gpu.material].relief
+        }
+
+        if pass == .VisibilityResolve
+        {
+            // The resolve decodes three vertices in each pixel: leave out what the surface does not need. A cutout keeps the color in its
+            // key, which tells the software rasterization what its coverage can read.
+            key.wind = gpu.sways
+            if not .materials[gpu.material].readsColor and key.alphaMode() != .Mask
+            {
+                key.bits &= ~ShaderKey.VertexColorBit
+            }
         }
 
         if textures and shades
@@ -298,7 +310,7 @@ internal impl Renderer
         if key.has(ShaderKey.MirroredBit) and .device.features().dynamicFrontFace
         {
             // Use the canonical material and its fallback readiness. The draw index still encodes winding.
-            let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages, key.virtualBaseColor, key.materialShader, key.storedSurface}
+            let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit, key.drawPages, key.virtualBaseColor, key.materialShader, key.storedSurface, key.relief, key.wind}
             let original = exact == missing ? cache.find(normal) : cache.canonicalIndex(exact)
             let drawable = try .drawableMaterial(cache, material, shown, normal, original, baseOnly, profileParent)
             return exact != missing and drawable == original ? exact : cache.mirroredIndex(drawable)
@@ -419,7 +431,7 @@ internal impl Renderer
     {
         let preparation = profileParent.isValid() ? .frameProfiler.beginJob("prepare material pipeline", profileParent) : ProfileJob{}
         defer .frameProfiler.endJob(preparation)
-        let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask, pipelineKey.drawPages, pipelineKey.virtualBaseColor, pipelineKey.materialShader, pipelineKey.storedSurface}
+        let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask, pipelineKey.drawPages, pipelineKey.virtualBaseColor, pipelineKey.materialShader, pipelineKey.storedSurface, pipelineKey.relief, pipelineKey.wind}
         let deferredSamples = ShaderKey.samplesOf(pipelineKey.bits)
         let pass            = key.pass()
         let neutralLayout   = not key.materialShader and (key.bits & ~(ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit)) == key.fallback().bits
@@ -772,6 +784,8 @@ internal impl Renderer
         key.bits &= ShaderKey.VisibilityBit | (7_u64 << ShaderKey.PassShift)
         key.virtualBaseColor = false
         key.materialShader = 0
+        key.relief = false
+        key.wind = false
         key.storedSurface = false
         if .globalIllumination.active
         {

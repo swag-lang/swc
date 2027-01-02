@@ -133,7 +133,7 @@ private const PageDecodeSource = """
     {
         let item     = Swag.Shader.globalInvocationId().x
         let output   = writableAt!{f32}(push.output)
-        let page     = ClusterPageView{bufferAt!{u32}(push.pages), push.page}
+        let page     = ClusterPageView.at(bufferAt!{u32}(push.pages), push.page)
         let counts   = page.head().counts
         let vertices = counts & 0xFFFF
         if item < vertices

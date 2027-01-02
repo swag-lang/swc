@@ -249,7 +249,7 @@ impl ClusterPagePool
         where device keeps loader
         where ends loader
     {
-        let head  = ClusterPage.viewOf(source).head()
+        let head  = ClusterPage.viewOf(source).top
         let added = head.layout & ClusterPage.WideIndices ? 0 : ClusterPage.widenedBytes((head.counts >> 16) * 3)
         let place = try .reserve(device, source.count + added, room)
         if place.chunk == NoChunk

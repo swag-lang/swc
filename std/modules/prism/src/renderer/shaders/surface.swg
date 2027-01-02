@@ -49,12 +49,18 @@ impl SurfaceOptions
     const SunOnly     = 0x10000_u64    // A single directional light with classic shadow maps.
     const VirtualTextureFeedback = 0x20000_u64 // The shading pass can record missing virtual pages.
     const StoresLight = 0x40000_u64    // The captured surface is kept for the shared lighting too.
+    const Relief      = 0x80000_u64    // The material blends terrain layers, or has a parallax height.
+    const Wind        = 0x100000_u64   // The resolve bends the vertices of a mesh that answers to the wind.
 
     mtd const pass()->SurfacePass => cast #bit (SurfacePass, cast(u32, .bits & 15))
     mtd const has(bit: u64)->bool => (.bits & bit) != 0
 
     // Reports whether the pass only draws the depth of opaque surfaces.
     mtd const isBare(key: SurfaceKey)->bool => not HasMaterialDisplacement and .pass() == .Shadow and key.alphaMode() == .Opaque
+
+    // Reports whether the wind can bend the vertices. The resolve places three of them in each pixel, where the longer code costs its
+    // registers even to the surfaces that stay still: it has a variant of its own. The other passes find out from the draw.
+    mtd const mayBend()->bool => .pass() != .VisibilityResolve or .has(Wind)
 
     // Reports whether the pass draws the surfaces that let light through, over the opaque ones.
     mtd const isBlended()->bool => .pass() == .Transparent or .pass() == .AlphaCapture
@@ -333,11 +339,22 @@ private func casterDepth(frame: *const FrameConstants, clip: F32x4, offset: f32)
 // the motion of the surface.
 func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Options}, before: F32x3, push: *const ForwardPush, given: SurfaceDraw)->SurfaceVertex!{Key, Options}
 {
+    let draw = deref drawRecordAt(push.drawTable, given.instance)
+    return placedVertex!{Key, Options}(input, before, push, given, ref draw)
+}
+
+// Does the work of [[surfaceVertex]] for a caller that holds the record of the draw: the vertices of one triangle share it.
+func placedVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Options}, before: F32x3, push: *const ForwardPush, given: SurfaceDraw, draw: *const DrawConstants)->SurfaceVertex!{Key, Options}
+{
     let options = SurfaceOptions{Options}
     let frame   = frameAt(push.frame)
-    let draw    = deref drawRecordAt(push.drawTable, given.instance)
-    let wind    = frame.wind
-    var bend    = windBend(wind, draw.wind, draw.model, input.position)
+    let sways   = options.mayBend() and windReachOf(draw.wind) > 0
+    var bend: WindBend
+    if sways
+    {
+        bend = windBend(frame.wind, draw.wind, draw.model, input.position)
+    }
+
     var world, clip: F32x4
     #static if HasMaterialDisplacement
     {
@@ -391,7 +408,7 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
     {
         #static if not SurfaceOptions{Options}.isShadow()
         {
-            if draw.wind.w > 0 and draw.normals[0].w != 0
+            if sways and draw.wind.w > 0 and draw.normals[0].w != 0
             {
                 let wave = draw.normal(LeafWindWave)
                 bend.leafSlope *= flutterSlopeWeight(wave, frame.inverseViewProjection[1].xyz, clip.w, frame.viewport.y)
@@ -401,8 +418,8 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
         // A reflection flips the side of the transformed tangent frame.
         let side = draw.normals[1].w < 0 ? -input.tangent.w : input.tangent.w
         result.place  = world.xyz
-        result.normal = draw.normal(windReachOf(draw.wind) > 0 ? bend.normal(input.normal) : input.normal)
-        let tangent = windReachOf(draw.wind) > 0 ? bend.tangent(input.tangent.xyz) : input.tangent.xyz
+        result.normal = draw.normal(sways ? bend.normal(input.normal) : input.normal)
+        let tangent = sways ? bend.tangent(input.tangent.xyz) : input.tangent.xyz
         result.tangent  = withAlpha(turn(draw.model, tangent), side)
         result.texCoord = input.texCoord
         result.instance = given.instance

@@ -211,6 +211,16 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
         options |= Shading.SurfaceOptions.Fallback
     }
 
+    if key.relief
+    {
+        options |= Shading.SurfaceOptions.Relief
+    }
+
+    if key.wind
+    {
+        options |= Shading.SurfaceOptions.Wind
+    }
+
     if pass == .GBuffer and hasReflectance and not key.isMotionOnly()
     {
         options |= Shading.SurfaceOptions.Reflectance

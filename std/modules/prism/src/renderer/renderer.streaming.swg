@@ -214,6 +214,7 @@ internal impl Renderer
             renderer.lodPixels = frame.lodPixels
             renderer.clusterScale = frame.clusterScale
             renderer.applyWorldMaterials(world)
+            renderer.applyWorldWind(world)
             scope
             {
                 let mark = profiler.beginJob("prepare draws")

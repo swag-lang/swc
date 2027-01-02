@@ -192,6 +192,7 @@ impl Renderer
         .lodDepth  = cameraLodDepth(projection)
         .lodPixels = viewPixels(camera, viewHeight)
         .applyWorldMaterials(world)
+        .applyWorldWind(world)
         .viewPreparation.drawPages = DrawTable.requiresPages(world.slotCount(), .device.features().maxStorageBufferBytes)
         try .prepareDraws(world,
                           eye,

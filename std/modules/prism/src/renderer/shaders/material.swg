@@ -207,7 +207,15 @@ impl MaterialReader
                           Swag.Shader.sample(textureAt(texture), samplerAt(sampler), uv)
     }
 
-    mtd const hasTerrain()->bool => .material.terrainLayers.x != 0
+    // Reports whether the material blends terrain layers, which leave it without a texture of its own.
+    //
+    // The options tell it first: the code of the layers is longer than the one of any other material, and its registers slow down every
+    // pixel of a shader that holds it, even when no pixel runs it.
+    mtd const hasTerrain()->bool => .mayHaveTerrain() and .material.terrainLayers.x != 0
+
+    private mtd const mayHaveTerrain()->bool => .options.has(SurfaceOptions.Fallback) or .options.has(SurfaceOptions.Relief)
+
+    private mtd const mayHaveParallax()->bool => .options.has(SurfaceOptions.Fallback) or (.options.has(SurfaceOptions.Relief) and .key.hasMap(.MetallicRoughness))
 
     // Samples one UV0 map of a layer. Gradients are taken before branching on the paint weights.
     private mtd const terrainTexel(layer: *const MaterialConstants, map: SurfaceMap, coord, dx, dy: F32x2, fallback: F32x4)->F32x4
@@ -324,6 +332,11 @@ impl MaterialReader
     // Offsets the material lookups by the first crossing of the height field in tangent space.
     mtd applyParallax(normal: F32x3, tangent: F32x4, toCamera: F32x3)
     {
+        if not .mayHaveParallax()
+        {
+            return
+        }
+
         let depth = .material.specularColor.w
         let map   = .material.maps[cast(u32, SurfaceMap.MetallicRoughness)]
         if depth <= 0 or map.x == 0 or Swag.vecDot(tangent.xyz, tangent.xyz) <= 1e-12
@@ -468,6 +481,20 @@ impl MaterialReader
         return .key.extraSets() != 0 ? cast(u32, clamp(cast(s32, encoded), 0_s32, 3_s32)) : 0
     }
 
+    // Returns the value of a set of coordinates. The sets that the mesh lacks hold the value of the first one.
+    //
+    // A device keeps an array that a variable indexes in memory, and the values of the sets in registers: select them.
+    private mtd const ofSet(values: [4] F32x2, set: u32)->F32x2
+    {
+        var result = values[0]
+        for index in 1_u32 until 4 where index <= .key.extraSets()
+        {
+            result = set == index ? values[index] : result
+        }
+
+        return result
+    }
+
     // Reports whether the material has `map`, and gives its descriptors. The neutral variant finds it out as it runs.
     mtd const find(map: SurfaceMap, descriptors: *U32x2)->bool
     {
@@ -481,7 +508,7 @@ impl MaterialReader
         let place = cast(u32, map) * 2
         let row   = .material.mappings[place]
         let set   = .coordinateSet(row.w)
-        let uv    = .texCoords[set]
+        let uv    = .ofSet(.texCoords, set)
         if not .key.has(SurfaceKey.TextureTransform) and not .options.has(SurfaceOptions.Fallback)
         {
             return uv
@@ -498,10 +525,10 @@ impl MaterialReader
     {
         if .isResolved() or .parallaxGradients
         {
-            return {.quad.texDx[set], .quad.texDy[set]}
+            return {.ofSet(.quad.texDx, set), .ofSet(.quad.texDy, set)}
         }
 
-        let uv = .texCoords[set]
+        let uv = .ofSet(.texCoords, set)
         return {Swag.Shader.dFdx(uv), Swag.Shader.dFdy(uv)}
     }
 
@@ -511,8 +538,8 @@ impl MaterialReader
         let place = cast(u32, map) * 2
         let row   = .material.mappings[place]
         let set   = .coordinateSet(row.w)
-        let dx    = .quad.texDx[set]
-        let dy    = .quad.texDy[set]
+        let dx    = .ofSet(.quad.texDx, set)
+        let dy    = .ofSet(.quad.texDy, set)
         if not .key.has(SurfaceKey.TextureTransform) and not .options.has(SurfaceOptions.Fallback)
         {
             return {dx, dy}

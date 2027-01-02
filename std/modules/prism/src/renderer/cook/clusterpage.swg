@@ -992,7 +992,7 @@ namespace ClusterPage
     }
 
     // Returns what the shaders read the page `data` with.
-    func viewOf(data: [..] const u8)->Shading.ClusterPageView => {cast([*] const u32, data.buffer), 0}
+    func viewOf(data: [..] const u8)->Shading.ClusterPageView => Shading.ClusterPageView.at(cast([*] const u32, data.buffer), 0)
 
     // Checks the size and layout of the second stream before any trailing density words.
     private func checkExtras(view: Shading.ClusterPageView, page: ClusterPageHead, payloadEnd: u32) fail
@@ -1145,7 +1145,7 @@ namespace ClusterPage
         where ends output
     {
         let layout = view.head().layout
-        var stream = view.extraOf(local)
+        var stream = view.extraOf(local, view.extraHead())
         var values: [ExtraFields] f32
         for set in 3_u32
         {

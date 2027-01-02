@@ -236,7 +236,7 @@ private impl CustomMaterialBody
 
     mtd expression(precedence, nesting: u32)->MaterialGraphValue fail
     {
-        if nesting >= 40 or .graph.count >= 4096
+        if nesting >= 40 or .graph.statements.count >= 4096
         {
             fail UnsupportedFormatError{"Unreal custom material exceeds the expression limit."}
         }
@@ -514,7 +514,9 @@ private impl CustomMaterialBody
                 let x = Format.toString("(x% - v%)", value.id, value.id)
                 let y = Format.toString("(y% - v%)", value.id, value.id)
                 let code = name == "ddx" ? x : name == "ddy" ? y : Format.toString("Swag.abs(%) + Swag.abs(%)", x, y)
-                return .graph.emit(code, .Fragment, value.components)
+                let width = .graph.emit(code, .Fragment, value.components)
+                .graph.connect(width, [value])
+                return width
             default: break
             }
         }
@@ -550,7 +552,7 @@ private impl CustomMaterialBody
         {
             switch name
             {
-            case "lerp": return .graph.apply("(@0 + (@1 - @0) * @2)", args)
+            case "lerp": return .graph.blend(args[0], args[1], args[2])
             case "clamp": return .graph.apply("clamp(@0, @1, @2)", args)
             case "smoothstep":
                 let t = .graph.apply("clamp((@2 - @0) / (@1 - @0), splat4(0), splat4(1))", args)
@@ -653,7 +655,6 @@ private impl CustomMaterialBody
             }
             result = .graph.apply(customLanes(lanes, value.components, value.format), [value, result], value.components, format: value.format)
         }
-        .graph.code += Format.toString("    discard v%\n", result.id)
         .values[String.from(name)] = result
         try .require(";")
     }
@@ -701,7 +702,6 @@ private impl CustomMaterialBody
                 try .require("=")
                 let value = try .expression(0, 0)
                 let local = try .convert(value, localWidth, customFormat(name))
-                .graph.code += Format.toString("    discard v%\n", local.id)
                 try .require(";")
                 discard .values.add(String.from(localName), local)
             }

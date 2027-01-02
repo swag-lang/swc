@@ -73,14 +73,24 @@ private struct MaterialGraphFunction
     package: Package
 }
 
+// One value of the program of a material. Its number is its place in the graph, from one.
+struct MaterialGraphStatement
+{
+    expression: String
+    x, y:       String          // The value at the other pixels of the quad, empty for a value without projected gradients.
+    format:     MaterialGraphFormat
+    inputs:     Array!{u32}     // The values that it reads.
+    isTexture:  bool            // Reads a texture, which costs more than all the arithmetic around it.
+    base, layer, weight: u32    // The values that a blend mixes, zero for any other statement.
+}
+
 struct MaterialColorGraph
 {
     mounts:     *ProjectMounts
     parameters: *MaterialParameters
-    code:       String
+    statements: Array!{MaterialGraphStatement}
     textures:   Array!{MaterialShaderTexture}
     blockedNode: String
-    count:      u32
     uniforms:   Array!{MaterialCollectionParameter}
     visits:     u32
     values:     HashTable!{String, MaterialGraphValue}     // By expression: the layers and the outputs of a material read the same textures the same way.
@@ -120,19 +130,16 @@ impl MaterialColorGraph
             }
         }
 
-        .count += 1
-        let type = format == .Unsigned ? "U32x4" : "F32x4"
-        .code += Format.toString("    let v%: % = %\n", .count, type, expression)
-        result.id = .count
+        .statements.add({expression: String.from(expression), format: format})
+        result.id = cast(u32, .statements.count)
         .values[String.from(expression)] = result
         return result
     }
 
-    // Forgets the code written after a point, whose text held `codeSize` bytes and `count` values.
-    mtd rewind(codeSize: u64, count: u32)
+    // Forgets the statements added after the first `count`.
+    mtd rewind(count: u64)
     {
-        .code.truncate(codeSize)
-        .count = count
+        .statements.resize(count)
         var dropped: Array!{String}
         for ref expression, value in .values where value.id > count
         {
@@ -147,17 +154,14 @@ impl MaterialColorGraph
 
     mtd emitProjected(center, x, y: string, components: u32, format = MaterialGraphFormat.Float)->MaterialGraphValue
     {
-        let type = format == .Unsigned ? "U32x4" : "F32x4"
-        let count = .count
+        let count = .statements.count
         let value = .emit(center, .Projected, components, format)
-        if value.id <= count
+        if value.id > count
         {
-            return value
+            .statements.backPtr().x = String.from(x)
+            .statements.backPtr().y = String.from(y)
         }
 
-        // These taps are only used when the graph eventually samples a texture at this coordinate.
-        .code += Format.toString("    let x%: % = %\n    let y%: % = %\n    discard x%\n    discard y%\n",
-                                 value.id, type, x, value.id, type, y, value.id, value.id)
         return value
     }
 
@@ -189,10 +193,13 @@ impl MaterialColorGraph
         {
             let x = materialGraphExpression(pattern, inputs, "x")
             let y = materialGraphExpression(pattern, inputs, "y")
-            return .emitProjected(center, x, y, width, format)
+            let projected = .emitProjected(center, x, y, width, format)
+            .connect(projected, inputs)
+            return projected
         }
 
         var result = .emit(center, variation, width, format)
+        .connect(result, inputs)
         if variation == .Fragment
         {
             for input in inputs where not result.gradient
@@ -200,6 +207,31 @@ impl MaterialColorGraph
                 result.gradient = input.variation == .Projected and input.components == 2 ? input.id : input.gradient
             }
         }
+        return result
+    }
+
+    // Records what a statement reads.
+    mtd connect(value: MaterialGraphValue, inputs: [..] const MaterialGraphValue)
+    {
+        let reads = ref .statements[value.id - 1].inputs
+        for input in inputs where not reads.contains(input.id)
+        {
+            reads.add(input.id)
+        }
+    }
+
+    // Mixes `layer` over `base`. The textures that only the layer reads are left alone where its weight is zero.
+    mtd blend(base, layer, weight: MaterialGraphValue, components = 0_u32)->MaterialGraphValue
+    {
+        let result = .apply("(@0 + (@1 - @0) * @2)", [base, layer, weight], components)
+        if result.id and result.variation != .Projected and layer.id != base.id and layer.id != weight.id
+        {
+            let statement = ref .statements[result.id - 1]
+            statement.base   = base.id
+            statement.layer  = layer.id
+            statement.weight = weight.id
+        }
+
         return result
     }
 
@@ -348,8 +380,8 @@ impl MaterialColorGraph
             }
 
             let share = try .operand(frame, object, "Alpha", "ConstAlpha", 0.5, depth)
-            return .apply("(@0 + (@1 - @0) * @2)", [first.id ? first : .constant(rule.value, rule.width),
-                                                    second.id ? second : .constant(rule.value, rule.width), share], rule.width)
+            return .blend(first.id ? first : .constant(rule.value, rule.width),
+                          second.id ? second : .constant(rule.value, rule.width), share, rule.width)
 
         case "MaterialExpressionRayTracingQualitySwitch":
             return try .attribute(frame, try landscapeExpressionProperty(package, object, "Normal"), pin, depth + 1)
@@ -837,7 +869,7 @@ impl MaterialColorGraph
                 let weight = try .operand(frame, object, "Alpha", "ConstAlpha", 0.5, depth)
                 let limit = left.limit < 0 or right.limit < 0 or weight.limit < 0 ? -1.0_f32 :
                             left.limit + (left.limit + right.limit) * weight.limit
-                return .apply("(@0 + (@1 - @0) * @2)", [left, right, weight]).bounded(limit)
+                return .blend(left, right, weight).bounded(limit)
             }
 
             if divide
@@ -993,9 +1025,9 @@ impl MaterialColorGraph
         let vScale = Format.toString("cast #bit(f32, %_u32)", cast #bit (u32, scaleV))
         let center = Format.toString("[input.texCoords[%].x * %, input.texCoords[%].y * %, 0, 0]", index, uScale, index, vScale)
         let x = Format.toString("v% + [input.texCoordDx[%].x * %, input.texCoordDx[%].y * %, 0, 0]",
-                                .count + 1, index, uScale, index, vScale)
+                                .statements.count + 1, index, uScale, index, vScale)
         let y = Format.toString("v% + [input.texCoordDy[%].x * %, input.texCoordDy[%].y * %, 0, 0]",
-                                .count + 1, index, uScale, index, vScale)
+                                .statements.count + 1, index, uScale, index, vScale)
         return .emitProjected(center, x, y, 2)
     }
 
@@ -1149,16 +1181,27 @@ impl MaterialColorGraph
         let text = map[0] >= '0' and map[0] <= '9' ?
                    Format.toString("sampleMaterialTextureAt(input, %, v%.xy, %, %)", map, uv.id, dx, dy) :
                    Format.toString("sampleMaterialTexture(input, .%, v%.xy, %, %)", map, uv.id, dx, dy)
+
+        // The channels of a texture share one read.
+        let texel = .emit(text, .Fragment)
+        .connect(texel, [uv])
+        let statement = ref .statements[texel.id - 1]
+        statement.isTexture = true
+        if from and not statement.inputs.contains(from)
+        {
+            statement.inputs.add(from)
+        }
+
         if output >= 1 and output <= 4
         {
-            return .emit(Format.toString("splat4(%[%])", text, output - 1), .Fragment, 1).bounded(1)
+            return .apply(Format.toString("splat4(@0[%])", output - 1), [texel], 1).bounded(1)
         }
         if output == 0
         {
-            return .emit(Format.toString("withAlpha(%.xyz, 0)", text), .Fragment, 3).bounded(1)
+            return .apply("withAlpha(@0.xyz, 0)", [texel], 3).bounded(1)
         }
 
-        return .emit(text, .Fragment).bounded(1)
+        return texel.bounded(1)
     }
 
     mtd textureMap(path: string, color: bool, normal = false, clamped = false)->string
@@ -1280,6 +1323,7 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
     var graph = MaterialColorGraph{mounts: mounts, parameters: parameters, displaced: landscapeExpression(package, inputs.offset) != 0}
     var result: MaterialShaderSource
     var writes: String
+    var outputs: Array!{u32}
     let pins = [SurfaceInput.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal, .Specular, .Subsurface, .Opacity]
     let attributes = [SurfacePin.BaseColor, .Roughness, .Metallic, .Occlusion, .Emissive, .Normal, .Specular, .Subsurface, .Opacity]
     let labels = ["Base color", "Roughness", "Metallic", "Occlusion", "Emissive", "Normal", "Specular", "Subsurface color", "Opacity"]
@@ -1299,9 +1343,8 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
             continue
         }
 
-        let codeSize = graph.code.count
         let textures = graph.textures.count
-        let values = graph.count
+        let values = graph.statements.count
         let uniforms = graph.uniforms.count
         // Each output has an independent scope. A failed layer must not starve
         // subsequent outputs of their traversal allowance.
@@ -1331,7 +1374,7 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
                 result.blockedNode = String.from(graph.blockedNode)
                 result.blockedInput = labels[i]
             }
-            graph.rewind(codeSize, values)
+            graph.rewind(values)
             graph.textures.resize(textures)
             graph.uniforms.resize(uniforms)
             continue
@@ -1348,6 +1391,7 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
         {
             value = graph.apply("[@0.x, -@0.y, @0.z, 0]", [value], 3)
         }
+        outputs.add(value.id)
         writes += Format.toString("    surface.% = v%.%\n", fields[i], value.id, lanes)
         result.missingDistanceField = result.missingDistanceField or graph.missingDistanceField
         result.outputs |= 1_u32 << cast(u32, slot)
@@ -1365,13 +1409,13 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
         if offset.id and not vertex.missingDistanceField and offset.limit >= 0 and Math.isFinite(offset.limit)
         {
             result.displacementExtent = offset.limit * 0.01
-            displacement = String.from("func displaceMaterial(input: *const MaterialShaderInput)->F32x3\n{\n")
+            displacement = String.from("func displaceMaterial(input: *const MaterialShaderInput)->F32x3\n{\n    discard input\n")
             for ref uniform, index in vertex.uniforms
             {
                 result.collectionDefaults = result.collectionDefaults or not uniform.key.isEmpty()
-                displacement += Format.toString("    let materialParameter%: F32x4 = %\n", index, materialConstant(uniform.value))
+                displacement += Format.toString("    let materialParameter%: F32x4 = %\n    discard materialParameter%\n", index, materialConstant(uniform.value), index)
             }
-            displacement += vertex.code
+            displacement += vertex.write([offset.id])
             displacement += Format.toString("    return v%.xzy * 0.01_f32\n}\n", offset.id)
             result.outputs |= 1_u32 << cast(u32, SurfaceInput.Offset)
         }
@@ -1385,12 +1429,9 @@ func translateMaterial(mounts: *ProjectMounts, package: *const Package, inputs: 
     if result.outputs
     {
         result.source = String.from("func shadeMaterial(input: *const MaterialShaderInput, surface: *MaterialShaderSurface)\n{\n")
-        if writes.isEmpty()
-        {
-            result.source += "    discard input\n    discard surface\n"
-        }
+        result.source += "    discard input\n    discard surface\n"
         writeMaterialUniforms(graph.uniforms.toSlice(), ref result)
-        result.source += graph.code
+        result.source += graph.write(outputs.toSlice())
         result.source += writes
         result.source += "}\n"
         result.source += displacement
@@ -1459,7 +1500,7 @@ private func writeMaterialUniforms(uniforms: [..] const MaterialCollectionParame
                                             shaderParameter(first + 2), shaderParameter(first + 3))
             }
         }
-        result.source += Format.toString("    let materialParameter%: F32x4 = %\n", index, code)
+        result.source += Format.toString("    let materialParameter%: F32x4 = %\n    discard materialParameter%\n", index, code, index)
     }
 
     result.parameters = {lanes[0], lanes[1], lanes[2], lanes[3]}

@@ -798,6 +798,34 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     Swag.require(graph.textureMap("K", true) == "2" and graph.textures.back().linearColor)
 }
 
+// The channels of a texture share one read, and a layer reads none where its weight is zero. A weight that reads the layer
+// itself cannot guard it.
+#test
+{
+    var mounts: ProjectMounts
+    var parameters: MaterialParameters
+    var graph   = MaterialColorGraph{mounts: ref mounts, parameters: ref parameters}
+    let uv      = graph.texCoord(0)
+    let base    = graph.constant({0.2, 0.3, 0.4, 0}, 3)
+    let weight  = graph.sampleTexture("ShaderData0", uv, 1)
+    let layer   = graph.sampleTexture("ShaderColor0", uv, 0)
+    let gloss   = graph.sampleTexture("ShaderColor0", uv, 2)
+    let covered = graph.blend(base, graph.apply("(@0 * @1)", [layer, gloss], 3), weight, 3)
+    let code    = graph.write([covered.id])
+    let read    = Utf8.indexOf(code, ".ShaderColor0")
+    Swag.require(read != Swag.U64.Max and not Utf8.contains(code.toString()[read + 1 to], ".ShaderColor0"))
+    Swag.require(Utf8.contains(code, "if Swag.vecAny(") and Utf8.contains(code, "Swag.vecSelect("))
+
+    // The weight is known before the branch that reads the layer.
+    Swag.require(Utf8.indexOf(code, ".ShaderData0") < Utf8.indexOf(code, "if Swag.vecAny("))
+    Swag.require(Utf8.indexOf(code, "if Swag.vecAny(") < Utf8.indexOf(code, ".ShaderColor0"))
+
+    // Another output that needs the layer everywhere leaves it without a guard.
+    Swag.require(not Utf8.contains(graph.write([covered.id, gloss.id]), "if Swag.vecAny("))
+    let own = graph.blend(base, layer, gloss, 3)
+    Swag.require(not Utf8.contains(graph.write([own.id]), "if Swag.vecAny("))
+}
+
 // Panning preserves UV derivatives. Fresnel depends on the viewer and the surface normal.
 #test
 {
@@ -810,15 +838,15 @@ private func graphLink(bytes: *Array!{u8}, name: u32, expression: u32)
     package.names[12] = String.from("MaterialExpressionPanner")
     let uv = expect graph.lower(ref frame, input, 0)
     Swag.require(uv.variation == .Projected and uv.components == 2)
-    Swag.require(Utf8.contains(graph.code.toString(), "input.time"))
+    Swag.require(Utf8.contains(graph.write([uv.id]).toString(), "input.time"))
     package.names[12] = String.from("MaterialExpressionFresnel")
     var other = MaterialColorGraph{mounts: ref mounts, parameters: ref parameters}
     var fresnel = MaterialGraphScope{source: ref package}
     let factor = expect other.lower(ref fresnel, input, 0)
     Swag.require(factor.variation == .Fragment and factor.components == 1)
-    Swag.require(Utf8.contains(other.code.toString(), "input.shadingNormal"))
-    Swag.require(Utf8.contains(other.code.toString(), "input.cameraPosition"))
-    Swag.require(Utf8.contains(other.code.toString(), "Swag.pow"))
+    Swag.require(Utf8.contains(other.write([factor.id]).toString(), "input.shadingNormal"))
+    Swag.require(Utf8.contains(other.write([factor.id]).toString(), "input.cameraPosition"))
+    Swag.require(Utf8.contains(other.write([factor.id]).toString(), "Swag.pow"))
 }
 
 private func linkedMaterialGraph(custom: bool)->Package

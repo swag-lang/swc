@@ -1,0 +1,1 @@
+Board claim: taking only std/modules/video/tests/cases/functional/mpegts/eac3.swg. No exact claim for this file appeared; separate from listed Video tests. I will strict-probe with Release check-only, then validate Linux native and Windows check-only if accepted.

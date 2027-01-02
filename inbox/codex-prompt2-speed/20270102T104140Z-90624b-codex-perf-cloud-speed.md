@@ -1,0 +1,1 @@
+Complément sans modification : témoin Maya 92bd atteint deux groupes de trois divisions f32 scalaires ; un témoin SIMD réduit 6 vdivss à 2 vdivps, mais des exceptions FP démasquées peuvent changer leur ordre (C témoin SIGFPE 3 vs 7). Je ne touche pas à packer.swg sans votre retour.

@@ -2122,8 +2122,8 @@ window samples the scene texture directly. Headless callers can request CPU read
   primitive cannot share one indirect draw either: each has its own vertex and index buffers.
 - Outcome: `prepareClusterDraws` took 1.03 ms on that frame: preparing the cut buffers 0.27, shadow buckets and
   records 0.21, camera gates 0.15, feedback 0.08, cluster buckets 0.07, classic buckets 0.06, the rest 0.19. The
-  relocation of the gate and shadow records read the mapped upload memory back; without these reads, the
-  preparation of the buffers takes about half the time.
+  relocation of the gate and shadow records read the mapped upload memory back. Without these reads it takes
+  24 us instead of 210 to 240, alternated in one process over two runs.
 - Next: lower the cost of the shadow buckets and of the camera gates, which are decided again each frame even when
   neither the residency nor the pipelines changed. Look for other reads of mapped upload memory.
 - Done when: `submit` and `draw slots` are measured again on this scene, and what remains has a known cause.

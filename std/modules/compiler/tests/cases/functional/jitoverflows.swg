@@ -410,28 +410,64 @@ func countChecked(module: *const IrModule)->u32
     }
 }
 
-// A narrow negation still uses its comparison: a 32-bit negation has different overflow flags.
+// A checked byte or word negation must trap on its own signed minimum.
 #test
 {
-    var module: IrModule
-    var b     = IrWriter.start(ref module, "narrowNegation", .I64, [.I64])
-    let stop  = b.addBlock()
-    let done  = b.addBlock()
-    let value = b.op(.Truncate, .I16, 0)
-    b.branch(b.op(.Eq, .I16, value, b.integer(.I16, 32768)), stop, done)
-    b.begin(stop)
-    b.trap(.Overflow)
-    b.begin(done)
-    b.ret(b.op(.ExtendS, .I64, b.op(.Neg, .I16, value)))
-    Swag.require(verifyModule(ref module).isValid())
-    Swag.require(countChecked(ref module) == 0)
-    for index in VariantCount
+    for type in [IrType.I8, .I16]
     {
-        let compiled = compileVariant(ref module, index)
-        discard compiled.call(0, 32768, 0, 0, 0)
-        Swag.require(compiled.program.trap().code == .Overflow)
-        Swag.require(compiled.call(0, 1, 0, 0, 0) == Swag.U64.Max)
-        Swag.require(compiled.program.trap().reason == .None)
+        let least = type == .I8 ? -128_s64 : -32768_s64
+        let most  = type == .I8 ? 127_s64 : 32767_s64
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "narrowNegation", .I64, [.I64])
+        let stop  = b.addBlock()
+        let done  = b.addBlock()
+        let value = b.op(.Truncate, type, 0)
+        b.branch(b.op(.Eq, type, value, b.integer(type, least)), stop, done)
+        b.begin(stop)
+        b.trap(.Overflow)
+        b.begin(done)
+        b.ret(b.op(.ExtendS, .I64, b.op(.Neg, type, value)))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == 1)
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            discard compiled.call(0, cast #bit(u64, least), 0, 0, 0)
+            Swag.require(compiled.program.trap().code == .Overflow)
+            for input in [least + 1, -1_s64, 0, 1, most]
+            {
+                let got = compiled.call(0, cast #bit(u64, input), 0, 0, 0)
+                Swag.require(compiled.program.trap().reason == .None and got == cast #bit(u64, -input))
+            }
+        }
+    }
+}
+
+// A comparison with a different value cannot use the negation's overflow flag.
+#test
+{
+    for type in [IrType.I8, .I16]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "otherNarrowNegation", .I64, [.I64])
+        let stop  = b.addBlock()
+        let done  = b.addBlock()
+        let value = b.op(.Truncate, type, 0)
+        b.branch(b.op(.Eq, type, value, b.integer(type, 7)), stop, done)
+        b.begin(stop)
+        b.trap(.Overflow)
+        b.begin(done)
+        b.ret(b.op(.ExtendS, .I64, b.op(.Neg, type, value)))
+        Swag.require(verifyModule(ref module).isValid())
+        Swag.require(countChecked(ref module) == 0)
+        for variant in VariantCount
+        {
+            let compiled = compileVariant(ref module, variant)
+            discard compiled.call(0, 7, 0, 0, 0)
+            Swag.require(compiled.program.trap().code == .Overflow)
+            Swag.require(compiled.call(0, 3, 0, 0, 0) == cast #bit(u64, -3_s64))
+            Swag.require(compiled.program.trap().reason == .None)
+        }
     }
 }
 

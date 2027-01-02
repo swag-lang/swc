@@ -118,5 +118,22 @@ header{display:inline-block;background:#F7F900;padding:4px 12px 4px 8px;clip-pat
 <tr><td>words</td><td>562</td><td>587</td><td>Clang O3 v3</td><td><b class="ok">550</b></td></tr>
 <tr><td>wrap</td><td>160</td><td>301</td><td>Rust</td><td><b class="ok">157</b></td></tr>
 <tr><td>yuv</td><td><b class="ok">117</b></td><td>123</td><td>Clang O3 v3</td><td>214</td></tr>
-</tbody></table></section></details></main>
+</tbody></table></section></details><!-- incremental-codegen:start -->
+<details><summary>Individual program updates</summary>
+<p>Each program update is a separate, complete comparison, with its own revision, host and tools. It does not replace the historical complete run or its aggregates. Times are the best of the recorded runs after an excluded warmup; close ratios need repeated measurements. Full configuration, hashes, outputs and all warmup and timing samples are kept in the measurement database. Do not compare programs across runs. <a href="https://github.com/swag-lang/swc/blob/master/bench/codegen-benchmark/reports/updates.json">Measurement database</a>.</p>
+<section><table><thead><tr><th>Program</th><th>Release ms</th><th>Safe ms</th><th>Fastest reference</th><th>Reference ms</th><th>Release / reference</th><th>Safe / release</th></tr></thead><tbody>
+<tr><td>digits</td><td>458.213</td><td>478.445</td><td>gcc-O2</td><td>445.356</td><td>1.029</td><td>1.044</td></tr>
+<tr><td>imix</td><td>92.399</td><td>561.972</td><td>gcc-O3-v3</td><td>97.719</td><td>0.946</td><td>6.082</td></tr>
+<tr><td>nbody</td><td>641.346</td><td>838.743</td><td>clang-O3-v3</td><td>634.924</td><td>1.010</td><td>1.308</td></tr>
+<tr><td>queens</td><td>355.774</td><td>341.485</td><td>gcc-O3-v3</td><td>311.296</td><td>1.143</td><td>0.960</td></tr>
+</tbody></table></section>
+<p>Provenance for each row:</p>
+<ul>
+<li>digits: revision cf1dc2d8a7e7; 2027-01-02T08:35:45.607664+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02); gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record 682badfe71bf.</li>
+<li>imix: revision cf1dc2d8a7e7; 2027-01-02T08:35:45.607664+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02); gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record 9bf4e73fb203.</li>
+<li>nbody: revision cf1dc2d8a7e7; 2027-01-02T08:35:45.607664+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02); gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record af3398be3f28.</li>
+<li>queens: revision cf1dc2d8a7e7; 2027-01-02T08:35:45.607664+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02); gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record 1a4e1136172f.</li>
+</ul></details>
+<!-- incremental-codegen:end -->
+</main>
 <footer>Linux x86-64, Intel Xeon Platinum 8573C, shared cloud VM, four-CPU quota and 16 GiB memory limit. January 1, 2027; development swc source 1fdef8a3f2, not a published release. Debian container: GCC 14.2.0, Clang 19.1.7, rustc 1.85.1, Go 1.24.4. One complete run, best of five executions with alternating order on CPU 2. All output fields agreed across builds and runs. Close differences require repeated measurements.</footer></html>

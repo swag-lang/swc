@@ -106,6 +106,7 @@ impl TracedTrial
         }
 
         expect result.renderer.upload(ref scene)
+        settleUploadedImages(result.renderer)
         result.world.extract(ref scene)
         let sun = Matrix4x4.createLookAt({0, 0, 0}, {-0.6, -1, -0.4}, {0, 1, 0}).inverted()
         discard result.world.addLight(Light{kind: .Directional, intensity: 3}, sun)

@@ -617,8 +617,14 @@ impl ViewerWindow
     {
         // The splitter's resize precedes its panes. Align overlays only once the document has
         // received its new bounds, so a narrower window cannot leave search outside the work.
-        .documentPanel.hookOnEvent = func|window = me|(_, evt)
+        .documentPanel.hookOnEvent = func|window = me|(panel, evt)
         {
+            if evt is MoveEvent as moved
+            {
+                window.holdLeavingPage(moved.oldPos - Math.Point{panel.position.x, panel.position.y})
+                return false
+            }
+
             if evt is ResizeEvent
             {
                 window.layoutFloatingParts()

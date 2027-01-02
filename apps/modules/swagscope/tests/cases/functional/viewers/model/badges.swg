@@ -97,6 +97,13 @@ private func waitForHudBadge(host: *Testing.HeadlessHost, window: *ViewerWindow,
     view.collectBadges()
     Swag.require(view.settings.environmentBackground and view.badges.isEmpty())
 
+    view.prism.screenSpace.diffuse.finalGather = .VisibilityError
+    view.collectBadges()
+    Swag.require(view.badges.count == 1 and view.badges[0].key == RestoreGather)
+    view.restore(RestoreGather)
+    view.collectBadges()
+    Swag.require(view.badges.isEmpty())
+
     view.setSwitch(.Grid, true)
     view.collectBadges()
     var foundGrid = false

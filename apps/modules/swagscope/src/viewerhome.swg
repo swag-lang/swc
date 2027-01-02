@@ -11,8 +11,11 @@ struct ViewerHomeRow
     glyph:        Icon        // Glyph of the file's kind, standing in for the picture until it arrives.
     texture:      Texture     // Preview of the file, rendered in the background; invalid until then.
     framing:      ThumbnailFraming
+    arrival:      f32 = -1     // Picture clock when the picture arrived on a page already shown.
     attempted:    bool     // Whether the source was checked for a preview.
     cacheChecked: bool     // Whether the preview was looked for in the local cache.
+    posters:      bool     // Whether the settings, and the folder of the file, let it show a poster found online.
+    upright:      bool     // Whether the picture stands in the frame of a poster, like in the Explorer.
 
     // Only a viewer that decodes a picture of its file, or a text a reader can recognise, gives
     // the home a preview; a sample of the bytes of anything else says nothing about the file, so
@@ -23,16 +26,16 @@ struct ViewerHomeRow
 
 impl ViewerHomeRow
 {
-    mtd cropPainter(shape: ThumbnailShape)->maybe (func||(*Wnd, *Painter, Math.Rectangle)->bool)
+    mtd cropPainter(shape: ThumbnailShape, opacity = 1_f32)->maybe (func||(*Wnd, *Painter, Math.Rectangle)->bool)
     {
         if not .texture.isValid() or .fit != .Cover
         {
             return null
         }
 
-        return func|row = me, shape|(host, painter, tile)->bool
+        return func|row = me, shape, opacity|(host, painter, tile)->bool
         {
-            row.framing.paint(host, painter, row.texture, tile, shape)
+            row.framing.paint(host, painter, row.texture, tile, shape, opacity: opacity)
             return true
         }
     }
@@ -342,6 +345,8 @@ struct ViewerHomeLayout
     heroText:    Math.Rectangle     // Words of the card, beside its picture.
     recentLabel: Math.Rectangle     // Section label of the tiles.
     tile:        Math.Point         // Size of the picture of one tile.
+    lineTops:    [ViewerHome.MaxTiles] f32     // Top of each line of tiles, from `tilesTop`.
+    lineHeights: [ViewerHome.MaxTiles] f32     // Height of the tallest picture of each line.
     tilesTop:    f32
     columns:     u64 = 1
     places:      Math.Rectangle     // The list of the places: beside the reading, or under it.
@@ -491,6 +496,9 @@ struct ViewerHome
     hoveredAction:    u64 = Swag.U64.Max
     chosen:           u64 = Swag.U64.Max
     pointerIn:        bool
+    hoverOpacity:     f32 = 1     // Strength of the ground under the pointer.
+    pictureClock:     f32         // Drives the pictures that arrive on a page already shown.
+    pictureMotion:    AnimationHandle
     now:              u64     // Local ticks the times are written against; zero for the clock.
     preview:          ExplorerPreview
     previewExecutor:  Swag.Executor
@@ -667,8 +675,33 @@ impl ViewerHome
         .stopTimer(ref .holdTimer)
         .refreshButtons()
         .layoutChildren()
+        .layoutRemoveButton()
+        discard .app().animator.fadeIn(me, Time.Duration.fromSeconds(.themeMetrics().motion_PageSeconds))
         .invalidate()
     }
+
+    // One clock drives all the pictures that arrive, so none restarts another.
+    private mtd startPictureArrival()->f32
+    {
+        if not .isVisible() or .app().isReducedMotion()
+        {
+            return -1
+        }
+
+        let start = .pictureClock
+        .app().animator.cancel(.pictureMotion)
+        .pictureMotion = .app().animator.animateF32(me, AnimationChannel.from("Scope.Home.Pictures"), start, start + 1, func(home, value) { home.pictureClock = value }, .motion(.themeMetrics().motion_PageSeconds, .Linear))
+        return start
+    }
+
+    private mtd motion(seconds: f32, easing: AnimationEasing)->AnimationOptions =>
+        {duration: Time.Duration.fromSeconds(seconds), easing: easing}
+
+    private mtd pictureOpacity(row: *const ViewerHomeRow)->f32 =>
+        .app().animator.isActive(.pictureMotion) ? Math.saturate(.pictureClock - row.arrival) : 1
+
+    // The ground of a row under the pointer, as it comes in.
+    private mtd hotColor()->Color => Color.lerp(.themeColors().wnd_Bk, .themeColors().raised, .hoverOpacity)
 
     // Takes the last files read and the folders explored from the window's history again, keeping
     // the pictures of the files still shown.
@@ -728,6 +761,20 @@ impl ViewerHome
                 .glyph  = me.theme().fileGlyph(file, false, 32)
             }
 
+            // Home follows the folder of the file: one set to local pictures shows no poster here either,
+            // and one whose tiles were given a shape keeps it. Nothing here waits for the picture, so
+            // that its arrival moves nothing.
+            let view = window.privacy.keptFolderView(Path.directoryName(file) orelse "")
+            row.posters = .window.onlineMovies and (view == null or view.artwork == .Online)
+            if view and view.forced
+            {
+                row.upright = view.board == .Posters
+            }
+            else
+            {
+                row.upright = row.posters and Viewers.Film.g_MovieDetectionSettings.nameMatches(file)
+            }
+
             var plugin: u64
             if window.index.namePlugin(file, ref plugin)
             {
@@ -744,7 +791,8 @@ impl ViewerHome
             {
                 row.texture      = old.texture
                 row.framing      = old.framing
-                row.attempted    = old.attempted
+                row.arrival      = old.arrival
+                row.attempted    = old.attempted and old.posters == row.posters
                 row.cacheChecked = old.cacheChecked
                 old.texture      = {}
             }
@@ -1098,7 +1146,22 @@ impl ViewerHome
             result.tile = {tileWidth, Math.round(tileWidth * 0.75)}
             let tiles     = .rows.count - 1
             let tileRows  = (tiles + result.columns - 1) / result.columns
-            let tilesSpan = tiles ? cast(f32, tileRows) * (result.tile.y + FileTile.captionHeight(me)) + cast(f32, tileRows - 1) * TileGap : 0
+
+            // A line is as tall as its tallest picture, and the others stand on the same foot, so the
+            // names of a line stay level.
+            var tilesSpan = 0.0
+            for line in tileRows
+            {
+                result.lineTops[line] = tilesSpan
+                result.lineHeights[line] = result.tile.y
+                for index in 1 + line * result.columns until Math.min(1 + (line + 1) * result.columns, .rows.count)
+                {
+                    result.lineHeights[line] = Math.max(result.lineHeights[line], .tileHeight(index, ref result))
+                }
+
+                tilesSpan += result.lineHeights[line] + FileTile.captionHeight(me) + (line + 1 < tileRows ? TileGap : 0)
+            }
+
             reading = LabelHeight + LabelGap + HeroHeight + (tiles ? SectionGap + LabelHeight + LabelGap + tilesSpan : 0)
         }
 
@@ -1134,8 +1197,9 @@ impl ViewerHome
 
         result.column    = {start, top, main, reading}
         result.heroLabel = {start, top, main, LabelHeight}
-        result.hero      = {start, top + LabelHeight + LabelGap, HeroWidth, HeroHeight}
-        result.heroText  = {result.hero.right() + HeroGap, result.hero.y, Math.max(main - HeroWidth - HeroGap, 0), HeroHeight}
+        let heroWidth: f32 = .rows[0].upright ? cast(f32, Math.round(HeroHeight / ExplorerGrid.PosterAspect)) : HeroWidth
+        result.hero      = {start, top + LabelHeight + LabelGap, heroWidth, HeroHeight}
+        result.heroText  = {result.hero.right() + HeroGap, result.hero.y, Math.max(main - heroWidth - HeroGap, 0), HeroHeight}
         if .rows.count > 1
         {
             result.recentLabel = {start, result.hero.bottom() + SectionGap, main, LabelHeight}
@@ -1160,11 +1224,16 @@ impl ViewerHome
             return place.hero
         }
 
-        let tile = index - 1
+        let tile   = index - 1
+        let line   = tile / place.columns
+        let height = .tileHeight(index, ref place)
         return {place.column.x + cast(f32, tile % place.columns) * (place.tile.x + TileGap),
-                place.tilesTop + cast(f32, tile / place.columns) * (place.tile.y + FileTile.captionHeight(me) + TileGap),
-                place.tile.x, place.tile.y}
+                place.tilesTop + place.lineTops[line] + place.lineHeights[line] - height,
+                place.tile.x, height}
     }
+
+    private mtd const tileHeight(index: u64, place: *const ViewerHomeLayout)->f32 =>
+        .rows[index].upright ? Math.round(place.tile.x * cast(f32, ExplorerGrid.PosterAspect)) : place.tile.y
 
     // Returns what the pointer can take of row `index`: the whole card, or a tile with its caption.
     mtd rowRect(index: u64)->Math.Rectangle
@@ -1456,6 +1525,13 @@ impl ViewerHome
             return
         }
 
+        // The pointer may already rest on a row of a page that does not show yet.
+        if .holding
+        {
+            .removeButton.hide()
+            return
+        }
+
         let place = .hoveredPlace < .places.count ? ref .places[.hoveredPlace] : null
         .toolTip = place and not place.available ? appStrings().home_Unavailable : ""
         if place and place.pinned
@@ -1564,10 +1640,11 @@ impl ViewerHome
 
     private mtd startPreview(index: u64, cachedOnly: bool)
     {
-        .preview.path       = .rows[index].file
-        .preview.recentFile = true
-        .preview.cachedOnly = cachedOnly
-        .preview.settings   = ThumbnailSettings.capture(.window, localArtworkOnly: true)
+        .preview.path        = .rows[index].file
+        .preview.recentFile  = true
+        .preview.cachedOnly  = cachedOnly
+        .preview.settings    = ThumbnailSettings.capture(.window, localArtworkOnly: true)
+        .preview.foundPoster = .rows[index].posters
         if not .previewExecutor.isStarted()
         {
             .previewExecutor.start(.Background)
@@ -1833,7 +1910,9 @@ impl ViewerHome
         content.icon    = row.glyph
         var options: FileTile.Options
         options.fit            = row.fit
-        options.previewPainter = row.cropPainter(.HomeHero)
+        options.previewPainter = row.cropPainter(row.upright ? .Poster : .HomeHero, .pictureOpacity(row))
+        options.imageOpacity   = .pictureOpacity(row)
+        options.hoverOpacity   = .hoverOpacity
         options.hovered        = .hovered == 0
         options.selected       = .rowTargets[0].hasFocus() or (.chosen == 0 and .hasFocus())
         options.focused        = .rowTargets[0].showsFocusRing()
@@ -1892,7 +1971,9 @@ impl ViewerHome
         content.detail  = detail
         var options: FileTile.Options
         options.fit            = row.fit
-        options.previewPainter = row.cropPainter(.Grid)
+        options.previewPainter = row.cropPainter(row.upright ? .Poster : .Grid, .pictureOpacity(row))
+        options.imageOpacity   = .pictureOpacity(row)
+        options.hoverOpacity   = index == .hovered ? .hoverOpacity : 1
         options.hovered        = index == .hovered or index == .nameRow
         options.selected       = .rowTargets[index].hasFocus() or (index == .chosen and .hasFocus())
         options.focused        = .rowTargets[index].showsFocusRing()
@@ -1930,7 +2011,7 @@ impl ViewerHome
             let selected = .explorer and .placeTargets[i].hasFocus()
             if hot or selected
             {
-                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, selected ? colors.selection : colors.raised)
+                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, selected ? colors.selection : .hotColor())
             }
 
             let ink    = not item.available ? colors.faintText : hot or selected ? colors.text : colors.softText
@@ -2044,7 +2125,7 @@ impl ViewerHome
             let hot  = i == .hoveredAction
             if hot
             {
-                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, colors.raised)
+                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, .hotColor())
             }
 
             var glyph = .theme().icon(glyphs[i], PlaceGlyph)
@@ -2187,9 +2268,15 @@ impl IWnd for ViewerHome
                 let uploaded = .app().renderer.addImage(.preview.image)
                 if uploaded.isValid()
                 {
+                    // A picture that takes the place of another one does not fade: the row would blink.
+                    row.arrival = -1
                     if row.texture.isValid()
                     {
                         .app().renderer.removeTexture(ref row.texture)
+                    }
+                    else if .painted and not .holding
+                    {
+                        row.arrival = .startPictureArrival()
                     }
 
                     row.texture = uploaded
@@ -2301,6 +2388,12 @@ impl IWnd for ViewerHome
                not .pointerIn
             {
                 let placeChanged = place != .hoveredPlace
+                let changed      = placeChanged or picture != .hovered or action != .hoveredAction
+                if changed and (picture < .rows.count or place < .places.count or action < 2)
+                {
+                    discard .app().animator.animateF32(me, AnimationChannel.from("Scope.Home.Hover"), 0, 1, func(home, value) { home.hoverOpacity = value }, .motion(.themeMetrics().motion_QuickSeconds, .EaseOut))
+                }
+
                 let hadTip       = not .toolTip.isEmpty()
                 .hovered       = picture
                 .hoveredPlace  = place

@@ -2,6 +2,9 @@
 
 This page reports one complete comparison of `swc` compilation and the speed of its generated programs. The [full report](https://github.com/swag-lang/swc/blob/master/bench/codegen-benchmark/reports/results.md) contains every program, both Swag configurations and all reference times.
 
+That historical run used the configuration names `release-safe` and `devmode`. The individual updates
+below name the configurations used for each later run.
+
 ## The machine and the method
 
 | Item | Value |
@@ -22,7 +25,7 @@ differences can be affected by load. Do not mix these rows with a later run.
 
 Against the fastest displayed reference, release has the smallest time on 43 rows, ties on 1,
 and is slower on 31. These counts do not establish the campaign's repeatable-lead target.
-The geometric mean of `safe / release` is 1.185; its median is
+The geometric mean of `release-safe / release` is 1.185; its median is
 1.035. Ratios use the rounded displayed times.
 
 ## Compile time
@@ -33,7 +36,7 @@ The test builds and links one file of 4,000 independent integer-loop functions. 
 |---|---:|
 | swc release, one function changed | 0.160 |
 | swc release | 0.224 |
-| swc safe | 0.456 |
+| swc devmode | 0.456 |
 | Go `go build` | 3.591 |
 | rustc `-C opt-level=0` | 8.294 |
 | gcc `-O0` | 3.852 |
@@ -49,7 +52,7 @@ Small programs took 0.025 s (`nbody`) and 0.012 s (`mandel`) with `swc release`.
 ## Speed of generated code
 
 Each value is the best wall time in milliseconds of five whole-process runs on CPU 2, with build
-order alternating. `safe` enables runtime safety. GCC and Clang use `-O2` or
+order alternating. `release-safe` enabled runtime safety. GCC and Clang use `-O2` or
 `-O3 -march=x86-64-v3`; Rust uses `-C opt-level=3`, and Go uses its default build. Swag emits
 x86-64-v3 code. The algorithms and fixed-size inputs are available in the benchmark sources.
 
@@ -76,7 +79,7 @@ x86-64-v3 code. The algorithms and fixed-size inputs are available in the benchm
 
 ## Safety cost
 
-The largest observed `safe / release` ratios are listed below. They do not isolate a particular check and are not a claim that the ratio is stable across machines.
+The largest observed `release-safe / release` ratios are listed below. They do not isolate a particular check and are not a claim that the ratio is stable across machines.
 
 | Program | Release (ms) | Safe (ms) | Safe / release |
 |---|---:|---:|---:|
@@ -103,3 +106,31 @@ The [benchmark README](https://github.com/swag-lang/swc/tree/master/bench/codege
 describes its workloads and exact flags. The run stops if a build fails or output fields differ.
 Repeat comparable blocks and retain individual samples before claiming a small lead or regression.
 Absolute times and ratios depend on the machine, toolchains and inputs.
+
+## Individual program updates
+
+Each program update is a separate, complete comparison, with its own revision, host and tools. It does not replace the historical complete run or its aggregates. Times are the best of the recorded runs after an excluded warmup; close ratios need repeated measurements. Full configuration, hashes, outputs and all warmup and timing samples are kept in the measurement database. Do not compare programs across runs. [Measurement database](https://github.com/swag-lang/swc/blob/master/bench/codegen-benchmark/reports/updates.json).
+
+**digits**
+
+Release: 458.213 ms; safe: 478.445 ms; fastest reference: gcc-O2, 445.356 ms. Release / reference: 1.029; safe / release: 1.044.
+
+Revision `cf1dc2d8a7e7`; 2027-01-02T08:35:45.607664+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02); gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record `682badfe71bf`.
+
+**imix**
+
+Release: 92.399 ms; safe: 561.972 ms; fastest reference: gcc-O3-v3, 97.719 ms. Release / reference: 0.946; safe / release: 6.082.
+
+Revision `cf1dc2d8a7e7`; 2027-01-02T08:35:45.607664+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02); gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record `9bf4e73fb203`.
+
+**nbody**
+
+Release: 641.346 ms; safe: 838.743 ms; fastest reference: clang-O3-v3, 634.924 ms. Release / reference: 1.010; safe / release: 1.308.
+
+Revision `cf1dc2d8a7e7`; 2027-01-02T08:35:45.607664+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02); gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record `af3398be3f28`.
+
+**queens**
+
+Release: 355.774 ms; safe: 341.485 ms; fastest reference: gcc-O3-v3, 311.296 ms. Release / reference: 1.143; safe / release: 0.960.
+
+Revision `cf1dc2d8a7e7`; 2027-01-02T08:35:45.607664+00:00; Linux-6.18.64-x86_64-with-glibc2.41 / INTEL(R) XEON(R) PLATINUM 8573C / CPU 2; swc: Swag compiler 0.1.1203-dev (cf1dc2d8a7, 2027-01-02); gcc: gcc (Debian 14.2.0-19) 14.2.0; clang: clang version 19.1.7 (/home/runner/work/llvm-project/llvm-project/clang cd708029e0b2869e80abe31ddb175f7c35361f90); rustc: rustc 1.85.1 (4eb161250 2025-03-15); go: go version go1.24.4 linux/amd64; record `1a4e1136172f`.

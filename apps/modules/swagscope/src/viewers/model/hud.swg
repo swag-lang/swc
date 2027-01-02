@@ -11,6 +11,7 @@ const RestoreDiagnostic = "diagnostic"
 const RestoreExposure   = "exposure"
 const RestoreRotation   = "rotation"
 const RestoreSky        = "sky"
+const RestoreGather     = "gather"
 const RestoreShadows    = "shadows"
 const RestoreIndirect   = "indirect"
 const RestoreAll        = "all"
@@ -82,6 +83,13 @@ impl ModelView
         if diagnostic.screen == .None and diagnostic.name != Diagnostics[0].name
         {
             .addBadge(RestoreDiagnostic, "Diagnostic", diagnostic.name)
+        }
+
+        // A command can choose these views of the probes without the controls of the viewer.
+        let gather = .prism.screenSpace.diffuse.finalGather.diagnosticName()
+        if gather.count
+        {
+            .addBadge(RestoreGather, "Diagnostic", gather)
         }
 
         for option in [ViewSwitch.Normals, .Bounds, .Grid] where .settings.isOn(option)
@@ -156,6 +164,10 @@ impl ModelView
 
         case RestoreDiagnostic:
             catch .showDiagnostic(Diagnostics[0])
+
+        case RestoreGather:
+            .prism.screenSpace.diffuse.finalGather = .prism.defaults().screenSpace.diffuse.finalGather
+            .prism.apply()
 
         case RestoreShadows:
             .prism.shadows.enabled = .prism.defaults().shadows.enabled

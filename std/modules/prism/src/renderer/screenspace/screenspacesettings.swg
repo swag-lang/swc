@@ -87,6 +87,21 @@ enum FinalGatherMode
     VisibilityError     // Show absolute visibility error, estimated visibility and traced visibility in RGB.
 }
 
+impl FinalGatherMode
+{
+    // Returns the English name of a mode that replaces the displayed frame, as the HUD of a view shows it, or an
+    // empty string for a mode that lights the scene.
+    mtd const diagnosticName()->string
+    {
+        switch me
+        {
+        case .Off, .Adaptive:  return ""
+        case .Confidence:      return "Probe confidence"
+        case .VisibilityError: return "Probe visibility error"
+        }
+    }
+}
+
 // Gathers diffuse light from surfaces visible to the camera.
 //
 // The `High` and `UltraHigh` presets use adaptive gathering when the scene has a traced probe

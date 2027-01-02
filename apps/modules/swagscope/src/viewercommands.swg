@@ -137,7 +137,7 @@ namespace ViewerCommands
     // Each family is ordered like its matching Explorer enum.
     const Modes = ["scope.explore.mode.0", "scope.explore.mode.1", "scope.explore.mode.2",
                    "scope.explore.mode.3", "scope.explore.mode.4", ModeAuto]
-    const ModeOptions = [ModeAuto, Modes[0], Modes[1], Modes[2], Modes[3], Modes[4], TreeMode]
+    const ModeOptions = [ModeAuto, Modes[0], Modes[1], Modes[2], Modes[3], Modes[4]]
     const Boards      = ["scope.explore.board.0", "scope.explore.board.1", "scope.explore.board.2",
                          "scope.explore.board.3"]
     const Artwork = [ArtworkOnline, ArtworkLocal]
@@ -529,6 +529,7 @@ impl ViewerWindow
                           ViewerCommands.AlbumShuffle],
                          inMenu: false)
             .addCommands(func()->string => appStrings().lens_View, ViewerCommands.ModeOptions, inMenu: false)
+            .addCommand(func()->string => appStrings().lens_View, ViewerCommands.TreeMode, inMenu: false)
             .addCommand(func()->string => appStrings().lens_View, ViewerCommands.ThumbnailCaptions, inMenu: false)
             .addCommands(func()->string => appStrings().explore_Columns, ViewerCommands.Columns, inMenu: false)
             .addCommands(func()->string => appStrings().explore_Columns, [ViewerCommands.ColumnsFit, ViewerCommands.ColumnsReset], inMenu: false)
@@ -2803,9 +2804,12 @@ impl ViewerWindow
                 return false
             }
 
-            explorer.setTreeMode(not explorer.treeMode)
-            explorer.focusContent()
-            catch .saveState()
+            explorer.changeView(func(explorer)
+            {
+                explorer.setTreeMode(not explorer.treeMode)
+                explorer.focusContent()
+                catch explorer.window.saveState()
+            })
 
         case ViewerCommands.ClearCaches:
             explorer.clearCaches()
@@ -2900,18 +2904,24 @@ impl ViewerWindow
 
             for command, index in ViewerCommands.Modes where id == command
             {
-                explorer.setMode(ExplorerModeValues[index])
-                if not explorer.privateView
+                explorer.changeView(func|index|(explorer)
                 {
-                    catch .saveState()
-                }
+                    explorer.setMode(ExplorerModeValues[index])
+                    if not explorer.privateView
+                    {
+                        catch explorer.window.saveState()
+                    }
+                })
 
                 return true
             }
 
             for command, index in ViewerCommands.Boards where id == command
             {
-                explorer.forceBoard(index != 0, index ? ExplorerBoardValues[index - 1] : .Grid)
+                explorer.changeView(func|index|(explorer)
+                {
+                    explorer.forceBoard(index != 0, index ? ExplorerBoardValues[index - 1] : .Grid)
+                })
                 return true
             }
 

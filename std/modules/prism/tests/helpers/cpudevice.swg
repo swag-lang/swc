@@ -62,6 +62,7 @@ func renderScene(gpu: Prism.IDevice, scene: *const Prism.Scene, size: u32, frame
     Console.println(Format.toString("create % ms", clock.elapsedMicroseconds() / 1000))
     renderer.settings = settings ? deref settings : cpuRenderSettings()
     try renderer.upload(scene)
+    settleUploadedImages(ref renderer)
     Console.println(Format.toString("upload % ms", clock.elapsedMicroseconds() / 1000))
     var world: Prism.RenderWorld
     world.extract(scene)
@@ -82,6 +83,17 @@ func renderScene(gpu: Prism.IDevice, scene: *const Prism.Scene, size: u32, frame
         Console.println(Format.toString("frame % % ms", frame, frameClock.elapsedMicroseconds() / 1000))
         printStats(gpu)
     }
+}
+
+// Returns once the images that an upload left to the workers are published, and nothing else that the
+// streaming started is on its way. Until then they are drawn with a neutral texel.
+func settleUploadedImages(renderer: *Prism.Renderer)
+{
+    Threading.waitUntil("the uploaded images are published", func|renderer|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return renderer.isStreamingSettled()
+    })
 }
 
 // Returns the cheapest settings: one sample, no screen-space effect, no sky, no global illumination.

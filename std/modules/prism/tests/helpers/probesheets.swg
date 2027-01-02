@@ -77,6 +77,7 @@ func requireProbeSheetTransmission(gpu: IDevice)
     renderer.settings = cpuRenderSettings()
     let scene = sheetScene()
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var world: RenderWorld
     world.extract(ref scene)
     var rays: RayScene

@@ -53,6 +53,7 @@ func checkAtlas(image: *const Pixel.Image)
     var scene = paintedPlacements()
     rig.renderer.settings.environmentIntensity = 0
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var source, mirror, frame: RenderWorld
     source.extract(ref scene)
     var handoff, relay: WorldHandoff
@@ -150,6 +151,7 @@ func blueBakedVolume()->BakedLightVolume
     scene.reflectionCaptures.add({influence: {min: {-2, -2, -2}, max: {2, 2, 2}}})
     rig.renderer.settings.environmentIntensity = 0
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var world: RenderWorld
     world.extract(ref scene)
     discard world.addLight({kind: .Directional, color: {1, 0, 0}, intensity: 4, bakedShadowKey: 1}, Matrix4x4.createIdentity())
@@ -190,6 +192,7 @@ func blueBakedVolume()->BakedLightVolume
     var scene = paintedPlacements()
     rig.renderer.settings.environmentIntensity = 0
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var world: RenderWorld
     world.extract(ref scene)
 
@@ -243,6 +246,7 @@ func blueBakedVolume()->BakedLightVolume
     scene.imageFiles.add({path: path, size: bytes.count()})
     rig.renderer.settings.environmentIntensity = 0
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     Swag.require(rig.renderer.bakedIrradianceTable.atlas.count == 1)
     var world: RenderWorld
     world.extract(ref scene)
@@ -290,17 +294,20 @@ func blueBakedVolume()->BakedLightVolume
     world.extract(ref scene)
     material.vertexColorChannels = .Alpha
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     let reflected = expect rig.frame(ref world, Camera, Width, Height)
     let green     = reflected.pixelColor(18, 20)
     Swag.require(green.g > 70 and green.r < 5 and green.b < 5)
 
     material.vertexColorChannels = .Rgb
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     let painted = expect rig.frame(ref world, Camera, Width, Height)
     Swag.require(cast(u32, painted.pixelColor(18, 20).g) + 25 < green.g)
 
     material.reflectionStrength = 0
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     let dark = expect rig.frame(ref world, Camera, Width, Height)
     Swag.require(dark.pixelColor(18, 20).g < 5)
 }
@@ -342,6 +349,7 @@ func traceAtlas(push: AtlasTracePush)
     rig.renderer.settings.screenSpace.enabled       = true
     rig.renderer.settings.tracedReflections.enabled = true
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     Swag.require(rig.renderer.bakedLightVolume.bytes == 228)
     var world: RenderWorld
     world.extract(ref scene)
@@ -371,6 +379,7 @@ func traceAtlas(push: AtlasTracePush)
     rig.renderer.settings.screenSpace.enabled       = true
     rig.renderer.settings.tracedReflections.enabled = true
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var world: RenderWorld
     world.extract(ref scene)
     discard expect rig.frame(ref world, Camera, Width, Height)
@@ -421,6 +430,7 @@ func solidCapture(r, g, b: u8)->ReflectionCube
 
     device.textureDenials = 1
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     let table = ref renderer.reflectionCaptureTable
     Swag.require(not table.cubes[0].texture.isValid() and table.cubes[1].entry.isValid())
     Swag.require(table.bytes == 24 and table.buffer.descriptor.isValid())
@@ -428,6 +438,7 @@ func solidCapture(r, g, b: u8)->ReflectionCube
     Swag.require(cast #bit(u32, rows[3].y) == 1, "the table references placements of a cube that failed to upload")
 
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     Swag.require(table.cubes[0].entry.isValid() and table.cubes[1].entry.isValid() and table.bytes == 48)
     let restored = cast([*] const Vector4, device.contents[table.buffer.buffer.id - 1].toSlice().buffer)
     Swag.require(cast #bit(u32, restored[3].y) == 3)
@@ -474,6 +485,7 @@ func twoColorCapture(size: u32)->ReflectionCube
     let box = Bounds{min: {-2, -2, -2}, max: {2, 2, 2}}
     scene.reflectionCaptures.add([{cube: 0, influence: box}, {cube: 1, influence: box}, {cube: 0, influence: box}])
     expect renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     scene.reflectionCubes.clear()
     scene.reflectionCaptures.clear()
     let table = ref renderer.reflectionCaptureTable
@@ -543,6 +555,7 @@ func twoColorCapture(size: u32)->ReflectionCube
 
     rig.renderer.settings.environmentIntensity = 0
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     Swag.require(rig.renderer.reflectionCaptureTable.bytes == 48)
     var world: RenderWorld
     world.extract(ref scene)
@@ -589,6 +602,7 @@ func lookupCapture(push: CaptureLookupPush)
     scene.reflectionCaptures.add({cube: 1, origin: {0.85, 0, 0}, fadeDistance: 0.4,
                                   influence: {min: {-0.2, -1, -1}, max: {1.8, 1, 1}}})
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
 
     var trial: StageTrial
     trial.device = rig.device
@@ -627,6 +641,7 @@ func lookupSphereCapture(push: CaptureLookupPush)
     scene.reflectionCaptures.add({cube: 1, fadeDistance: 0,
                                   influence: {min: {1, -1, -1}, max: {1.5, 1, 1}}})
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
 
     var trial: StageTrial
     trial.device = rig.device
@@ -666,6 +681,7 @@ func lookupSphereCapture(push: CaptureLookupPush)
     rig.renderer.settings.screenSpace.enabled       = true
     rig.renderer.settings.tracedReflections.enabled = true
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     var world: RenderWorld
     world.extract(ref scene)
     let image = expect rig.frame(ref world, Camera, Width, Height)
@@ -694,6 +710,7 @@ func lookupSphereCapture(push: CaptureLookupPush)
     rig.renderer.settings.screenSpace.enabled       = false
     rig.renderer.settings.tracedReflections.enabled = false
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
     let target = expect rig.gpu.createTarget({width: Width, height: Height})
     defer rig.gpu.destroyTarget(target)
     drawViewUntil(rig.renderer, ref world, Camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1)
@@ -734,6 +751,7 @@ func lookupCaptureHandoff(push: CaptureLookupPush)
     scene.reflectionCaptures.add({cube: 1, fadeDistance: 1, influence: {min: {-1, -2, -2}, max: {0.5, 2, 2}}})
     scene.reflectionCaptures.add({cube: 2, fadeDistance: 1, influence: {min: {-0.5, -2, -2}, max: {1, 2, 2}}})
     expect rig.renderer.upload(ref scene)
+    settleUploadedImages(rig.renderer)
 
     var trial: StageTrial
     trial.device = rig.device

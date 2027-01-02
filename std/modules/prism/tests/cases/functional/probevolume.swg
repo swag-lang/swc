@@ -942,3 +942,42 @@ func unfold(p: Vector2)->Vector2
     // The offset never leaves the half cell of the probe.
     Swag.require(Math.abs(place(inside, [0.4, 0, 0]).offset.x - 0.45) < 1e-5)
 }
+
+// The end of a long corridor just past the middle grid widens it, so that the last grid does not light that wall with
+// probes that the walls hide. The eye stays inside, and a brief glimpse or a farther wall changes nothing.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({}, automatic: true)
+    let building = Bounds{min: {-50, -4, -50}, max: {50, 8, 50}}
+    let eye      = Vector3{0, 1.6, 0}
+    let near     = ProbeFocus{{0, 2, -6.5}, 9, 3.5, 6.5}
+    var corridor = near
+    corridor.farOffset.z = -15.5
+    volume.adapt(near, false, building)
+    volume.follow(eye, building)
+    Swag.require(volume.spacing[1] == 1.5)
+
+    volume.adapt(corridor, false, building)
+    volume.adapt(near, false, building)
+    Swag.require(volume.spacing[1] == 1.5)
+    for _ in 6
+    {
+        volume.adapt(corridor, false, building)
+        volume.follow(eye, building)
+    }
+
+    // A whole cell beyond the wall gives it the full share of the grid.
+    let first = cast(f32, volume.origins[1][2]) * volume.spacing[1]
+    Swag.require(volume.spacing[1] == 2 and volume.spacing[2] == 4)
+    Swag.require(first + 2 <= -22 and first + 30 >= eye.z + 2)
+
+    corridor.farOffset.z = -60
+    for _ in 6
+    {
+        volume.adapt(corridor, false, building)
+        volume.follow(eye, building)
+    }
+
+    Swag.require(volume.spacing[1] == 1.5)
+}

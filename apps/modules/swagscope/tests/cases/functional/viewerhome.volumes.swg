@@ -76,12 +76,17 @@ func simulatedExists(path: string)->bool
         return not home.folders.started and volume != null and volume.answered
     })
 
+    // A pointer that already rests on a row shows nothing before the page.
+    host.moveMouse(home.localToSurface(home.pictureRect(1).center()))
+    Swag.require(home.hovered == 1 and not home.removeButton.isLocallyVisible())
+
     // The silent drive holds the page for the time of the hold alone, from its first frame.
     discard host.render(window)
     Swag.require(home.holding and home.holdTimer != null)
     host.fireTimer(home.holdTimer)
     discard host.render(window)
-    Swag.require(not home.holding and home.resumeButton.isLocallyVisible())
+    Swag.require(not home.holding and home.resumeButton.isLocallyVisible() and home.removeButton.isLocallyVisible())
+    host.moveMouse({1, 1})
     let places = home.places.count
     let height = home.layout().height
     Swag.require(places == 2 + ViewerHomeFolders.MaxRecent)

@@ -227,6 +227,43 @@ using Core, Core.Math
     Swag.require(hud.badges.items.isEmpty())
 }
 
+// Every picture other than the usual one has its badge.
+#test
+{
+    var hud:   DebugDraw.Hud
+    var state: ViewHudState
+    for mode in RenderMode
+    {
+        state.updateModes(ref hud, RenderSettings{mode: mode})
+        Swag.require(hud.badges.items.count == (mode == .Lit ? 0 : 1))
+    }
+
+    for view in ScreenSpaceDebugView
+    {
+        var settings: RenderSettings
+        settings.screenSpace.debugView = view
+        state.updateModes(ref hud, settings)
+        Swag.require(hud.badges.items.count == (view == .None ? 0 : 1))
+    }
+
+    for view in ProbeDebugView
+    {
+        var settings: RenderSettings
+        settings.globalIllumination.debugView = view
+        state.updateModes(ref hud, settings)
+        Swag.require(hud.badges.items.count == (view == .None ? 0 : 1))
+    }
+
+    for mode in FinalGatherMode
+    {
+        var settings: RenderSettings
+        settings.screenSpace.diffuse.finalGather = mode
+        state.updateModes(ref hud, settings)
+        let lights = mode == .Off or mode == .Adaptive
+        Swag.require(hud.badges.items.count == (lights ? 0 : 1))
+    }
+}
+
 // The log shows the shaders that compile, and the pipelines that wait for them. Without a compilation,
 // the pipelines find their shaders in the cache and have no line.
 #test

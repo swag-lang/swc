@@ -4416,6 +4416,17 @@ private impl GuardProver
             let fact  = ref .facts[at]
             let bound = boundOf(fact.relation)
             at = fact.next
+            if fact.relation == .Different and .holdsAt(fact, moment)
+            {
+                // Excluding the type's endpoint moves that end of its range by one.
+                let excluded = fact.other == NoValue ? Folded{true, fact.bits} : .constantOf(fact.other)
+                let end      = limitOf(type, isSigned, isLeast)
+                if excluded.isKnown and isSame(numberOf(excluded.bits, type, isSigned), end)
+                {
+                    best = nearest(best, end.plus(Wide.of(isLeast ? 1 : -1)), isLeast)
+                }
+            }
+
             if bound.isLeast == isLeast and
                (bound.isOrder and (bound.isSigned == isSigned or isLeast != isSigned) or fact.relation == .Equal) and
                .holdsAt(fact, moment)

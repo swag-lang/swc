@@ -195,12 +195,12 @@ impl ViewerWindow
     {
         .hideSearch()
         .closeInformation()
-        .home.hide(keepActivities: true)
+        .leavePage(.home, .home.painted)
         .hideFolderCard()
-        .explorer?.setShown(false, rememberFolder: false)
+        .explorer?.setShown(false, rememberFolder: false, animated: true)
         let view = unwrap .locationView.view
-        view.show()
         view.bringToFront()
+        .enterPage(view)
         .workspace?.updateDocumentPath(me, .locationRequest.paths[0])
         .layoutFileInfo()
         .refreshTitle()
@@ -220,11 +220,11 @@ impl ViewerWindow
             return false
         }
 
-        .locationView.view!.hide(keepActivities: true)
+        .leavePage(unwrap .locationView.view)
         if .explorerActive and .explorer
         {
             .searchBox.setText(.explorer.filter.text(), notify: false)
-            .explorer.setShown(true)
+            .explorer.setShown(true, animated: true)
             .workspace?.updateDocumentPath(me, .explorer.requested)
             .layoutFileInfo()
             .refreshTitle()

@@ -138,6 +138,32 @@ func shownNames(explorer: *Explorer)->Array!{String}
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.ColumnsReset).hidden)
 }
 
+// The list of names fills the page with the name, and gives the columns back as they were.
+#test
+{
+    let root = Testing.tempFilePath("scope-columns-names-", "")
+    expect Directory.create(root)
+    defer catch Directory.delete(root, recurse: true)
+    var host: Testing.HeadlessHost
+    let window = openColumnsExplorer(ref host, root, width: 900)
+    defer host.shutdown()
+    let explorer = unwrap window.explorer
+    let header   = explorer.list.header
+    let count    = header.items.count
+    let name     = header.itemWidthAt(0)
+    Swag.require(count > 1)
+    for between in [ExplorerMode.Names, .Small, .Names, .Large]
+    {
+        explorer.setMode(.Names)
+        discard host.render(window)
+        explorer.setMode(between)
+        discard host.render(window)
+        explorer.setMode(.Details)
+        discard host.render(window)
+        Swag.require(header.items.count == count and header.itemWidthAt(0) == name)
+    }
+}
+
 // Fit to Width makes the columns fill the page exactly, whatever they were.
 #test
 {

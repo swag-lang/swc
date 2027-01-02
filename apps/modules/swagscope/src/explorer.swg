@@ -246,6 +246,7 @@ struct Explorer
     freeSpace:             u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
     folderTree:            maybe *ExplorerFolderTree
     treeMode:              bool
+    viewPicture:           maybe *ExplorerViewPicture
     treeFiles:             TreeFilesChoice
     treeFile:              String     // The file last chosen in the tree.
     placesActive:          bool
@@ -1342,8 +1343,9 @@ impl Explorer
         }
     }
 
-    // Shows or hides the listing.
-    mtd setShown(visible: bool, rememberFolder = true)
+    // Shows or hides the listing. With `animated`, it arrives like a page the reader comes back
+    // to, or fades out.
+    mtd setShown(visible: bool, rememberFolder = true, animated = false)
     {
         if not visible
         {
@@ -1359,13 +1361,20 @@ impl Explorer
 
         // A hidden Explorer keeps its queued events: the end of a listing or a preview it still
         // waits for must reach it, or the load would read as running once the page shows again.
-        if visible
+        if not visible
         {
-            .show()
+            .window.leavePage(me, animated)
         }
-        else
+        else if not .isLocallyVisible()
         {
-            .hide(keepActivities: true)
+            if animated
+            {
+                .window.enterPage(me, back: true)
+            }
+            else
+            {
+                .window.showPageStill(me)
+            }
         }
 
         .updateFolderSpinner(Time.monotonicMicroseconds())
@@ -3731,8 +3740,8 @@ impl Explorer
         if .listingMatchesRequest
         {
             let previous = .mode
-            let anchor   = .grid.hovered
-            let onTile   = .isThumbnailView() and anchor < .shown.count and .grid.board != .Album
+            let anchor   = .isThumbnailView() and .grid.board != .Album ? .grid.sizeAnchor() : Swag.U64.Max
+            let onTile   = anchor < .shown.count
             let top      = onTile ? .grid.tileRect(anchor).y - .grid.scrollPos.y : 0
             let item     = onTile ? .shown[anchor] : .selected
             .applyMode(.resolvedMode())
@@ -3780,8 +3789,12 @@ impl Explorer
         }
         else if mode != .Names and namesOnly
         {
+            // Both lines can lay the listing out, which asks for the columns again. Filled between
+            // them, the name would take the width of the page for its own.
+            .buildingColumns = true
             .list.header.setItemWidthForColumn(0, .detailNameWidth)
             .list.scrollWnd.updateFlags(remove: .DisableHorizontal)
+            .buildingColumns = false
         }
 
         .refreshQuietMenus()
@@ -5710,6 +5723,33 @@ impl ExplorerGrid
         .shuffleButton.show(album)
     }
 
+    // Returns the row that keeps its height on screen while the tiles change size: the one under the
+    // pointer, else the chosen one when it is on screen, else the first one when nothing is chosen.
+    mtd sizeAnchor()->u64
+    {
+        if .hovered < .explorer.shown.count
+        {
+            return .hovered
+        }
+
+        let range = .visibleRange()
+        for row in range.first until range.end
+        {
+            let tile = .tileRect(row)
+            if tile.y < .scrollPos.y + .flow.pinned(.scrollPos.y).bottom or tile.y >= .scrollPos.y + .clientRect().height
+            {
+                continue
+            }
+
+            if .explorer.selected >= .explorer.entries.count or .explorer.shown[row] == .explorer.selected
+            {
+                return row
+            }
+        }
+
+        return Swag.U64.Max
+    }
+
     // Returns where the tile of `row` stands in the grid.
     mtd tileRect(row: u64)->Math.Rectangle
     {
@@ -5757,12 +5797,16 @@ impl ExplorerGrid
 
         let start = .previewClock
         var options: AnimationOptions
-        options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+        options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_PageSeconds)
         options.easing   = .Linear
         .app().animator.cancel(.previewMotion)
         .previewMotion = .app().animator.animateF32(me, AnimationChannel.from("Scope.Grid.Previews"), start, start + 1, func(grid, value) { grid.previewClock = value }, options)
         return start
     }
+
+    // How much of the preview of `entry` has come in since it was published.
+    mtd previewOpacity(entry: *const ExplorerEntry)->f32 =>
+        .app().animator.isActive(.previewMotion) ? Math.saturate(.previewClock - entry.previewStart) : 1
 
     // The virtual grid supplies data and custom document previews; Gui owns the tile rendering.
     mtd paintTile(painter: *Painter, row: u64, tile: Math.Rectangle)
@@ -5849,6 +5893,7 @@ impl ExplorerGrid
         options.fit              = .Contain
         options.hovered          = hovered
         options.hoverOpacity     = .hoverOpacity
+        options.imageOpacity     = .previewOpacity(entry)
         options.selected         = .explorer.isSelected(index)
         options.selectionOpacity = index == .explorer.selected ? .selectionOpacity : 1
         options.focused          = index == .explorer.selected and .showsFocusRing()
@@ -5871,8 +5916,7 @@ impl ExplorerGrid
                 let shape: ThumbnailShape = grid.posters ? .Poster :
                                             (grid.board == .Covers ? .Square :
                                              (grid.explorer.previewAspect == ExplorerFilmPreviewAspect ? .Wide : .Grid))
-                let opacity = grid.app().animator.isActive(grid.previewMotion) ? Math.saturate(grid.previewClock - entry.previewStart) : 1
-                entry.framing.paint(grid, painter, entry.texture, tile, shape, grid.thumbnailPresentation(entry), opacity)
+                entry.framing.paint(grid, painter, entry.texture, tile, shape, grid.thumbnailPresentation(entry), grid.previewOpacity(entry))
                 return true
             }
 
@@ -6060,7 +6104,7 @@ impl ExplorerGrid
         painter.fillRoundRect(coverRect, radius, radius, colors.raised)
         if cover and cover.texture.width > 1
         {
-            cover.framing.paint(me, painter, cover.texture, coverRect, .Square, .Whole)
+            cover.framing.paint(me, painter, cover.texture, coverRect, .Square, .Whole, .previewOpacity(cover))
         }
         else
         {

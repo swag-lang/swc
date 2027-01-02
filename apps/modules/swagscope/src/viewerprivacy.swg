@@ -411,6 +411,19 @@ impl ViewerPrivacy
 
         .track(path)
         discard .refresh()
+        return .keptFolderView(path, folder)
+    }
+
+    // Returns what is kept in memory for a folder, without asking its drive anything: a drive that
+    // does not answer cannot hold the caller.
+    mtd const keptFolderView(path: string, folder: string = "")->maybe *const ExplorerFolderState
+    {
+        let primary = .window.workspace?.primary
+        if primary and primary != .window
+        {
+            return primary.privacy.keptFolderView(path, folder)
+        }
+
         for ref state in .folderViews where state.matches(path, folder)
         {
             return state

@@ -814,6 +814,13 @@ impl Assembler
         .op(0, 0xF7, wide ? 0x48 : 0, extension, operand)
     }
 
+    // Writes a byte or word unary operation and leaves its flags.
+    mtd unaryNarrow(extension: u8, byte: bool, target: Reg)
+    {
+        let rex: u8 = byte and target >= 4 ? 0x40 : 0
+        .rr(byte ? 0 : 0x66, byte ? 0xF6 : 0xF7, rex, extension, target)
+    }
+
     // Moves a big-endian word, doubleword or quadword to or from memory.
     mtd moveSwapped(sizeLog2: u8, reg: Reg, mem: Mem, isStore: bool)
         where ends .fixups

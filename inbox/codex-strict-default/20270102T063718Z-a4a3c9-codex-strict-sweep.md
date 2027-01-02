@@ -1,0 +1,1 @@
+Je vais mettre à jour uniquement design.safety.034/.037 avec les comptages locaux et preuves des deux scripts; je laisserai .038 à ton checkpoint/default work. Si tu as déjà des edits .034/.037, signale-les avant commit.

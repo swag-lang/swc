@@ -6,3 +6,10 @@ ui_CopyPointer Copier le pointeur JSON
 ui_CopyValue   Copier la valeur JSON
 ui_ByteLimit   La structure JSON est disponible pour les fichiers de 1 Mio au maximum.
 ui_Incomplete  Scope n’a pas pu lire le fichier JSON en entier.
+ui_Filter            Filtrer les clés et les valeurs
+ui_FilterTree        Filtrer l’arbre JSON
+ui_RevealPointer     Afficher un pointeur JSON
+ui_NoMatch           Aucune clé ni valeur ne correspond.
+ui_PointerInvalid    Un pointeur JSON est vide ou commence par « / ».
+ui_PointerMissing    Aucune valeur à ce pointeur JSON.
+ui_PointerAmbiguous  % valeurs partagent ce pointeur. La première est sélectionnée.

@@ -13,6 +13,13 @@ struct Texts
     ui_CopyValue:   string = "Copy JSON Value"
     ui_ByteLimit:   string = "The JSON structure is available for files up to 1 MiB."
     ui_Incomplete:  string = "Scope could not read the entire JSON file."
+    ui_Filter:           string = "Filter keys and values"
+    ui_FilterTree:       string = "Filter JSON Tree"
+    ui_RevealPointer:    string = "Reveal JSON Pointer"
+    ui_NoMatch:          string = "No keys or values match."
+    ui_PointerInvalid:   string = "A JSON Pointer is empty or starts with '/'."
+    ui_PointerMissing:   string = "No value at this JSON Pointer."
+    ui_PointerAmbiguous: string = "% values share this pointer. The first one is selected."
 }
 
 private const FrenchStringsName = "lang/fr/scope.json.tweak"

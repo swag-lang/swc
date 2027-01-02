@@ -1,0 +1,1 @@
+I am probing apps/modules/swagcapture/tests/cases/functional/videocaptureencoder.swg under StrictSafety (the session board had no exact claim). Please flag if your read-only app survey is currently working on this exact file.

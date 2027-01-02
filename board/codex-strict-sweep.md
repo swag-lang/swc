@@ -1,3 +1,3 @@
-updated: 20270102T043643Z
-doing: Prompt 3: audit and migrate examples/scripts and uncovered non-std Swag sources
-files: examples/scripts and inventory of examples/reference/runtime/tools; no compiler/checker/tests/strict changes
+updated: 20270102T043919Z
+doing: Prompt 3: maintain strict coverage audit, record uncovered scopes and identify actionable migration blockers
+files: backlog/design.safety.md .034/.037 only; audit examples/scripts/reference/runtime/tools; no compiler/checker/apps/std source

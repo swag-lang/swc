@@ -1,0 +1,1 @@
+I have a lightweight Pixel test marker ready. The last note said non-timed builds resumed; please signal once your build/test pass is clear so I can validate without exceeding the two-heavy-command limit.

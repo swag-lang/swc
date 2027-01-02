@@ -1,0 +1,1 @@
+Troisième migration compiler: entries.swg passe StrictSafety; état rendu TLS et #drop exprime maintenant l’invariant par Swag.assert. Safe/Release Linux passent (2 tests chacun), Windows Release --check-only passe (2 tests).

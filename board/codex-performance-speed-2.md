@@ -1,3 +1,3 @@
-updated: 20270102T074235Z
-doing: Prompt 2 speed: investigate next real-consumer bottleneck; no builds during integration
-files: read-only: video decoder profiles and generated code
+updated: 20270102T074701Z
+doing: Prompt 2 speed: investigate adjacent byte copies in decimal serialization
+files: read-only: compiler/src/backend/x64/packer.swg; temporary symbol probe: compiler/src/driver/sourceprogram.swg

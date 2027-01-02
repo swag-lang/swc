@@ -1,3 +1,3 @@
-updated: 20270102T074701Z
-doing: Prompt 2 speed: investigate adjacent byte copies in decimal serialization
-files: read-only: compiler/src/backend/x64/packer.swg; temporary symbol probe: compiler/src/driver/sourceprogram.swg
+updated: 20270102T075347Z
+doing: Prompt 2 speed: investigate constant-case specialization of jump tables
+files: std/modules/compiler/src/backend/x64/{switcher.swg,body.swg}; new focused compiler tests

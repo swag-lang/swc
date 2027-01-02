@@ -1,3 +1,3 @@
-updated: 20270102T134237Z
-doing: Prompt 2 : analyse du coût de marquage vivant dans le compilateur
-files: lecture std/modules/compiler/src/ir/optimizer/deadcodeeliminator.swg ; aucun changement en cours
+updated: 20270102T134345Z
+doing: Prompt 2 : compter les reconstructions de definitions dans LoopCloser
+files: sonde temporaire std/modules/compiler/src/ir/optimizer/loopcloser.swg

@@ -139,7 +139,7 @@ private const PageDecodeSource = """
         if item < vertices
         {
             let vertex = page.vertex(item)
-            var extra  = page.extraOf(item)
+            var extra  = page.extraOf(item, page.extraHead())
             let second = extra.readSet(0)
             let color  = extra.readColor()
             let values: [18] f32 = [vertex.position.x, vertex.position.y, vertex.position.z, vertex.normal.x, vertex.normal.y, vertex.normal.z,

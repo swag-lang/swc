@@ -1,3 +1,3 @@
-updated: 20270102T142137Z
-doing: Prompt 3 strict: sonder explicit_targets casts
-files: tests/native/casts/explicit_targets.swg
+updated: 20270102T142400Z
+doing: Prompt 3 strict: sonder les casts bornés de slice
+files: tests/native/casts/slice.swg

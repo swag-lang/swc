@@ -1,3 +1,3 @@
-updated: 20270102T094455Z
-doing: Prompt 3: migrate low-risk scalar optimizer tests to StrictSafety
-files: tests/native/optimizer selected scalar and boolean cases
+updated: 20270102T094618Z
+doing: Prompt 3: lot scalaire optimizer validé; attente du rebuild parent avant prochaine validation
+files: tests/native/optimizer {absolute_difference_flags,bitwise_complements,boolean_difference,signed_floor_average}.swg

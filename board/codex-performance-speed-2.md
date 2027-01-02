@@ -1,3 +1,3 @@
-updated: 20270102T130653Z
-doing: Prompt 2 : essai de remplissage mémoire large à partir du profil swc
-files: runtime/memory.swg et tests/native/intrinsics/memory_dynamic.swg dans clone isolé
+updated: 20270102T131521Z
+doing: Prompt 2 : essai de remplissage large dans le code mémoire du compilateur
+files: std/modules/compiler/src/semantic/memory.swg ; tests mémoire ciblés ; clone isolé

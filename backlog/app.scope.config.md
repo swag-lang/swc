@@ -27,13 +27,13 @@ INI, properties, and environment files.
   also filters single-line UTF-8 Java Properties keys, selects their original byte ranges,
   and copies decoded or source values. Spring Boot's Gradle wrapper URL loses its authored
   backslash only in the decoded value. Maven's logger registry accepts whitespace-separated
-  keys. Both match Java's Properties reader. Java Properties continuations, duplicate keys,
+  keys. Both match Java's Properties reader, as do continued lines. Duplicate keys,
   legacy encodings and malformed records retain the Code source view. `.cfg`, `.conf` and
   `.env` still open as code or text.
   [Flask tox configuration](https://github.com/pallets/flask/blob/3.1.0/tox.ini) ·
   [Spring Boot wrapper](https://github.com/spring-projects/spring-boot/blob/v3.5.0/gradle/wrapper/gradle-wrapper.properties) ·
   [Maven logger registry](https://github.com/apache/maven/blob/maven-3.9.11/maven-embedder/src/main/resources/META-INF/maven/slf4j-configuration.properties)
-- Next: support Java Properties continuations and explicit legacy encodings, add declared
+- Next: support explicit legacy encodings for Java Properties, add declared
   environment-file dialects, and support more INI variants. Make INI sections collapsible and
   identify the section of a repeated key in filtered results. Add presentation-only masking
   disabled by default.

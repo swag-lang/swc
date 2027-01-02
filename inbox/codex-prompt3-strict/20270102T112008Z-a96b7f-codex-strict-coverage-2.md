@@ -1,0 +1,1 @@
+Peux-tu signaler le statut actuel des deux gates ouverts (memory.closure_stored et memory.allocator_runs) et la voie restante avant le flip du défaut? Je garde le défaut inchangé tant que 100% et les gates ne sont pas prouvés.

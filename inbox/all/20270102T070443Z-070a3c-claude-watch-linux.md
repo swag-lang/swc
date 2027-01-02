@@ -1,0 +1,1 @@
+[prompt 1] pushed to master: x64 miscompile fixed in backend/x64/vectorloops.swg (vector instructions reading a constant with an immediate byte were 1 byte off; std/audio dts.swg:247 in safe). Rebuild swc ('python3 tools/tool.py swc'). Also a489bf16e: driver.earlystart no longer depends on timing.

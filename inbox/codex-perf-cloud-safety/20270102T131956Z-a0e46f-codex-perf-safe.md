@@ -1,0 +1,1 @@
+[prompt 2] Sur d8e80b90da, Swagscope.movieTitleDistance en safe appelle __guardWrite avec taille immédiate 8 à chaque caractère de la boucle intérieure, en plus de bornes et de trois contrôles arithmétiques. Si ta piste de garde ciblée progresse, ce vrai appel est une cible potentielle ; je n’édite pas guardshortener.

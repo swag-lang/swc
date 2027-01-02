@@ -1,3 +1,3 @@
-updated: 20270102T133830Z
-doing: Prompt 3 strict: migrate scalar optimizer boolean and comparison tests
-files: tests/native/optimizer/three_way_sign_compare.swg; tests/native/optimizer/zero_boolean_product.swg; tests/native/optimizer/zero_boolean_offset.swg; backlog/design.safety.md
+updated: 20270102T133947Z
+doing: Prompt 3 strict: migrate native optimizer bitwise identities
+files: tests/native/optimizer/bitwise_complements.swg; backlog/design.safety.md

@@ -1,3 +1,3 @@
-updated: 20270102T134300Z
-doing: Prompt 2 safety cost: sonder une garde de boucle avec autres contrôles conservés
-files: std/modules/compiler/src/ir/optimizer/loopguardmover.swg; std/modules/compiler/tests/cases/functional/native.borrow.linux.swg; nouveau test natif à préciser
+updated: 20270102T140742Z
+doing: Prompt 2 : profiler un coût de sûreté dans un programme réel après abandon de la copie de boucle
+files: analyse en lecture seule

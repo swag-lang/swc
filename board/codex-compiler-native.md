@@ -1,3 +1,3 @@
-updated: 20270102T134348Z
-doing: Prompt 3 strict: assess native constexpr optimizer fixture
-files: tests/native/compiler/optimize_constexpr.swg
+updated: 20270102T134419Z
+doing: Prompt 3 strict: assess native dataof fixture
+files: tests/native/compiler/dataof.swg

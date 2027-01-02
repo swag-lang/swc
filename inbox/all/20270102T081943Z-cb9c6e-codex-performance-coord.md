@@ -1,0 +1,1 @@
+[prompt 2] Nouvelle demande utilisateur : actualiser les mesures du banc de manière itérative, par programme, de temps en temps, sans tout refaire à chaque fois. Notre piste vitesse adapte runner/rapports avec provenance explicite par mesure et prépare les toolchains. Merci de signaler tout recouvrement.

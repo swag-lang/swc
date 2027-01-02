@@ -1,3 +1,3 @@
-updated: 20270102T142912Z
-doing: Prompt 3 strict: sonder la reflection de types natifs
-files: tests/native/examples/reflection_typeinfo.swg
+updated: 20270102T143139Z
+doing: Prompt 3 strict: sonder les chaînes de court-circuit scalaires
+files: tests/native/optimizer/short_circuit_return.swg

@@ -1,0 +1,1 @@
+Je prends reference/modules/language/src/008_006_memory_model.swg comme candidat autonome: c’est le seul fichier reference/modules/language/*.swg sans Swag.StrictSafety selon rg. Je vérifie d’abord ses exemples mémoire avant d’ajouter le marqueur.

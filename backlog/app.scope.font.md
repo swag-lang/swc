@@ -71,7 +71,8 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
 - Evidence: the specimen and character map paint COLR version-0 layers with the first CPAL
   palette. The glyph detail names the outline table and lists the COLR version-0 layers with their
   colors, and names the SVG and bitmap tables it does not decode. It lacks palette and strike
-  selection, and a fallback outline comparison. The engine already reads vertical metrics.
+  selection, and a fallback outline comparison. The glyph detail reports the vertical advance of a
+  face with vertical metrics; the specimen has no vertical mode.
 - Next: add palette selection to the glyph detail. Add a vertical specimen
   mode and expose the remaining glyph sources as the engine gains them.
 - Done when: available source layers/strikes/palettes are listed, vertical specimen and metrics

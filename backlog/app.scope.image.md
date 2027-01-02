@@ -81,7 +81,8 @@ Reference product: [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwe
 - Tags: #feature #ui #image
 - Evidence: comparison has linked framing, fit/pixel alignment and amplified RGB differences.
   The dual probe gives the two source values; there is no explicit delta, heat-map scale or
-  color-space mismatch policy.
+  color-space mismatch policy. The difference view compares red, green and blue only, and draws
+  nothing, without saying why, when the two sizes need a canvas above a fixed 16 megapixels.
 - Next: display the size and color-space differences, then add a per-pixel delta and a heat map
   with a declared scale. Reuse the probe work in app.scope.image.001.
 - Done when: readers can inspect both source values and their delta and distinguish absolute

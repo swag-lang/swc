@@ -264,8 +264,9 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 ### app.scope.binary.021 — Inspect ISO 9660 volume and El Torito boot metadata
 
 - Tags: #feature #conformance #archive
-- Evidence: Scope displays the published UEFI Shell 2.2 26H2 release ISO as
-  unrecognized binary. `isoinfo` identifies ISO 9660 volume `UEFI SHELL 2.2
+- Evidence: Archive lists the files of an ISO 9660 image, but `Binary` recognizes neither
+  its volume descriptors nor its boot catalog. On the published UEFI Shell 2.2 26H2
+  release ISO, `isoinfo` identifies ISO 9660 volume `UEFI SHELL 2.2
   26H2v2 RELEASE`, 10,895 logical blocks of 2,048 bytes, a root directory
   at LBA 29, and an EFI El Torito catalog at LBA 36. The primary volume
   descriptor occupies `[32768, 34816)`; the boot catalog occupies

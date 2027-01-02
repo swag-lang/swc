@@ -59,15 +59,17 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Evidence: a model viewer is used to check a file, not only to look at it. The reading line counts
   triangles, meshes, nodes, points and lines, and `prism.scene.stats` and `prism.scene.node.list`
   answer automation. The viewer lacks a node tree, selection and material facts.
-  The scene summary drops the importer notices that describe material and geometry fallbacks.
+  The reading line counts the curves and surfaces left out, but `Prism.SceneSummary` does not carry
+  `Scene.ignoredExtensions`, the importer notices about material and geometry fallbacks, so neither
+  the viewer nor a command shows them outside the editor package report.
 - Next: add a node tree with selection synchronized to the view, and facts for the file and the
-  selection: node, mesh, primitive, vertex, and triangle counts, materials, texture sizes and
+  selection (scene totals are shown by app.scope.model.053): node, mesh, primitive, vertex, and triangle counts, materials, texture sizes and
   formats, bounds, units, and the notices issued by the selected importer. Keep notices
   available through the scene inspection command and the viewer.
 - Done when: selecting a node in the tree or the view highlights it in both, its facts can be
   copied, the counts match the importer on every fixture, and partial imports expose the
   notice for the omitted feature while keeping the model usable.
-- Related: app.scope.model.001, app.scope.viewers.006, std.prism.import.001
+- Related: app.scope.model.001, app.scope.model.053, app.scope.viewers.006, std.prism.import.001
 
 ### app.scope.model.004 — Show inspection display modes
 
@@ -97,7 +99,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   the first 4 million were not done after a minute. The `study` layout and the `wireframe` flag of
   Prism's former view-pane configuration existed only for it and went with it.
 - Next: draw the views with the palette roles of the active theme instead of fixed colors, make
-  the normals follow a playing animation, and add unlit base color, normals as colors and a UV checker.
+  the normals follow a playing animation, and add unlit base color and a UV checker.
   Redesign the wireframe in Prism, drawn from the geometry already streamed to the GPU, for example
   from the barycentrics the visibility resolve computes (`visibilityresolve.swg`): no edge table, no
   copy of the geometry, and no cost while it is hidden.
@@ -162,12 +164,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   using the file picker or `scope.model.environment.load file:`. It lights the models opened
   after it too, and the last five are offered again.
   The viewer controls compensation, rotation and whether the sky is on separately.
-- The original FBX2glTF Bistro export on the workstation declared stale vertex counts for 285
-  Draco primitives. The reference decoder and Prism agreed on the decoded counts. The sample
-  was repaired by updating only those accessor counts. Its 150-lux directional light also
-  exposed the weak HDR fill in the shadows. The bundled panorama now scales with the brightest
-  visible directional light in the scene. A user-supplied panorama keeps its own radiance.
 - Next: offer panoramas in the model's folder and panoramas dropped on the model.
+- Done when: a panorama beside the model can be picked from the light options, and one dropped on
+  the model lights it.
 - Related: std.prism.materials.001
 
 ### app.scope.model.010 — Check temporal lighting in the live model viewer
@@ -203,7 +202,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Evidence: the model viewer asks for a frame as soon as the last one returns, with no condition
   (`viewers/model/viewer.swg`, `tickFrame` then `requestFrame`). A paused clip under a still camera
   burns its whole GPU frame forever, 85 to 95 ms on the Arc for the Bistro exterior, on a GPU that
-  shares memory and power with the rest of the machine.
+  shares memory and power with the rest of the machine. A test of
+  `tests/cases/functional/viewers/model/navigation.swg` requires the continuous requests ("The view
+  keeps asking for frames"), and changes with the fix.
 - Next: stop, or drop to a few frames a second, after enough frames with no change of camera,
   world, settings or streaming (`streamingIdle`) to cover the longest history the renderer keeps
   (the jitter cycle and the temporal filters), and restart on any change.
@@ -268,8 +269,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Tags: #bug #conformance #robustness #3d
 - Evidence: `scope.model.unreal.report` distinguishes unavailable resources, substitutions,
-  approximations and the reference pose. A failed CameraComponent read can lose its reason.
-  A failed baked-lighting read sets only a last error, and unhandled scene classes are skipped.
+  approximations and the reference pose. Unhandled scene classes are skipped. A component that
+  fails to read is also counted in `Scene.skippedPrimitives`, so the reading line announces it as a
+  curve or surface not shown.
   After 1,024 details the report exposes an overflow count with no breakdown. If there are no
   meshes or water surfaces, even a map with a camera or light fails the scene admission check.
   [Scene admission and component dispatch](../apps/modules/swagscope/src/viewers/model/unreal/scene.swg)
@@ -359,16 +361,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.022 — Preserve World Partition placement and selected Data Layers
 
 - Tags: #feature #conformance #3d #streaming
-- Electric Dreams checkpoint. The six external actor packages mentioning
-  `InstanceEndCullDistance` contribute 409,045 placements with a positive end distance.
-  Preserve the field in meters on instanced nodes. A fixed-camera run went from
-  2,006,063 active placements (including ordinary nodes) to 1,717,761. A zero or absent
-  distance on 1,585,233 instances gives no authority to discard them. No external
-  actor file contained the string `WorldPartitionHLOD`. Check for other proxy sources
-  and build missing representations in Prism. See std.prism.210.
 - Evidence: Scope scans the map's `__ExternalActors__` directory and follows saved
-  LevelStreaming and Level Instance references. It does not evaluate Data Layer loading and
-  visibility, runtime cells, or HLOD selection. LSMDemo exercises a saved external Level Instance
+  LevelStreaming and Level Instance references. The initial state of a Data Layer only keeps the
+  sky light of an idle layer out: its actors are still placed. Runtime cells and HLOD selection are
+  not evaluated. No Electric Dreams external actor file names `WorldPartitionHLOD`, so its
+  proxies have another source (std.prism.210). LSMDemo exercises a saved external Level Instance
   and its sublevel transform.
   Tormented Shrine stores lantern lights in separate packages from their parent components.
   The importer now resolves these attachments by scoped component identity after reading a level's
@@ -554,10 +551,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Tags: #feature #conformance #rendering #3d
 - Evidence: the reader maps common light types and selected photometric properties. The skylight
-  contributes intensity and a generated daylight environment. Multiple height fogs reduce to
-  the densest one, and exposure selects a supported unbound volume by priority. Authored sky
-  cubemap input, IES light profiles, volumetric effects and bounded post-process blending need
-  coverage beyond this path.
+  contributes intensity, its specified cubemap when it has one, and otherwise a generated daylight
+  environment. Multiple height fogs reduce to the densest one. Bounded post-process volumes become
+  Prism metering volumes. IES light profiles and volumetric effects need coverage.
   The generated preview for a visible SkyAtmosphere follows the selected directional light's
   color and intensity relative to the default 10 lux. Tormented Shrine uses 0.36 lux.
   The atmospheric background retains its authored luminance tint independently of SkyLight
@@ -571,7 +567,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   still use the ordinary mesh import path.
   [Scene lighting reader](../apps/modules/swagscope/src/viewers/model/unreal/lighting.swg)
 - Next: create an IES spot, a specified cubemap skylight and two overlapping bounded and unbound
-  exposure volumes. Sample light units, exposure and sky orientation across a reference camera
+  exposure volumes in one map. Sample light units, exposure and sky orientation across a reference camera
   path, then identify which settings are available in the Prism scene contract.
 - Done when: the imported light distribution, sky and supported fog and volume settings can be
   compared to the authored values and matched frames. Omissions identify the affected light or
@@ -948,7 +944,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   names the LUT when its package or layout is unavailable. The map uses the engine’s default
   film slope, toe and shoulder. Scope now carries those values and the supported unbound
   overrides into Prism’s log film response. Compare the remaining AP1 gamut processing,
-  custom clips and bounded color grading against explicit source controls.
+  custom clips and the blending of bounded color grading against explicit source controls.
   City of Light's serialized HDRIBackdrop uses a 4,096 × 2,048 BGRE8 source panorama that
   Scope decodes as linear floating-point radiance and hands to Prism as its sky. Compare
   remaining dome projection, ground and local lighting behavior with the reference capture.
@@ -971,14 +967,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   The HUD keeps the frame times and the warnings.
 - Done when: The viewer shows the totals and the details of every family that a command lists, and both
   read the same operation.
-- Related: app.scope.model.052.
+- Related: app.scope.model.003.
 
 ### app.scope.model.054 — Cover the editor import rules that have no test
 
 - Tags: #test #3d
 - Evidence: these rules were checked on DerelictCorridor against captures of the source editor, and no test holds them:
-  translucent materials cast no shadow, barn doors and temperature of a rectangle light, fog and water import,
-  mesh paint and its UV set, and the tangents of a material shader.
+  translucent materials cast no shadow, barn doors and temperature of a rectangle light, fog density and
+  height falloff, ocean placement, mesh paint and its UV set, and the tangents of a material shader.
 - Related gap: a decal fades near the ends of its box in Prism (beyond 0.75 of its depth), which the source editor does not do
   for a decal that fades where its surface turns away.
 - Next: add one small package fixture by rule to the `unreal*` tests of the model viewer.

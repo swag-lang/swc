@@ -66,7 +66,8 @@ lifecycle, resource policy, and standalone delivery are covered by
 - Tags: #optim #test #validate #memory
 - Evidence: `tracescale.swg` generates 250,000 non-overlapping events on eight tracks and times
   opening plus 24 CPU repaints when requested. The JSON reader buffers the file and any gzip
-  expansion before indexing, with a five-million-event limit and a 768 MiB JSON input limit.
+  expansion before indexing. The event and JSON input limits are shares of the machine memory,
+  five million events and 768 MiB at least.
   Real multi-process captures, deep stacks, and peak memory during opening remain unmeasured
   by this fixture.
   [Scale fixture](../apps/modules/swagscope/tests/cases/functional/viewers/trace/tracescale.swg)

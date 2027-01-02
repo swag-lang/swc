@@ -1,3 +1,3 @@
-updated: 20270102T082945Z
-doing: Prompt 3 strict migration: tests/native/operators/unary_bang.swg
-files: tests/native/operators/unary_bang.swg
+updated: 20270102T083121Z
+doing: Prompt 3 strict migration: tests/native/types/enum_integer_cast.swg
+files: tests/native/types/enum_integer_cast.swg

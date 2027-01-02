@@ -29,6 +29,26 @@ internal struct DecodedImageCook
     memory:  Shared!{Cook.MemoryCharge}    // Charge for an owned snapshot, if any.
 }
 
+// What a primitive of the scene needs before its turn in the catalog of primitives, prepared beside the others.
+#[Swag.NoCopy]
+private struct PreparedPrimitive
+{
+    mesh:      maybe *const Mesh
+    primitive: maybe *const Primitive
+    bounds:    Bounds
+    scales:    [4] f32
+    eager:     StreamedMesh       // Streamed from its decoded source when it has indices.
+    layout:    GeometryLayout     // Vertex streams of that source.
+}
+
+// How the vertex streams of a primitive are laid out.
+private struct GeometryLayout
+{
+    extraSets:   u32
+    hasColors:   bool
+    flatNormals: bool
+}
+
 // Authored geometry awaiting publication. The GPU buffers are complete. Only
 // accepted eager cooks keep a CPU snapshot, charged to their workspace budget.
 private struct SceneGeometry
@@ -1166,6 +1186,49 @@ private impl Renderer
             break
         }
 
+        // Bounds, densities, cook keys and lookups read the whole geometry and share nothing. The vertex streams of a primitive only
+        // live while it is prepared, unless its cook takes them: a scene never holds them all beside its own geometry.
+        var preparing: Array!{PreparedPrimitive}
+        for ref mesh in scene.meshes
+        {
+            for ref primitive in mesh.primitives
+            {
+                preparing.add({mesh: mesh, primitive: primitive})
+            }
+        }
+
+        let prepared = preparing.toSlice()
+        defer #fail
+        {
+            for ref item in prepared
+            {
+                Memory.delete(item.eager.eager)
+            }
+        }
+
+        let table = materials.toSlice()
+        parallel for |self = me, prepared, table, defaultMaterial, shareScales| number in prepared.count
+        {
+            let item      = ref prepared[number]
+            let primitive = unwrap item.primitive
+            item.bounds = primitive.bounds()
+            if shareScales
+            {
+                item.scales = coordinateScales(primitive)
+            }
+
+            if primitive.deferred.isEmpty()
+            {
+                let material = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
+                let gpu      = GpuPrimitive{material: material, center: item.bounds.center()}
+                var streams  = GeometryStreams.build(primitive)
+                item.eager = self.prepareEagerMesh(unwrap item.mesh, primitive, gpu, cast(u32, number), table, ref streams,
+                                                   shareScales ? ref item.scales : null)
+                let source = item.eager.eager ? ref item.eager.eager.streams : ref streams
+                item.layout = {source.extraSets, source.hasColors, source.flatNormals}
+            }
+        }
+
         var result: #returntype
         defer #fail .releasePreparedSceneGeometry(ref result)
         result.meshBoxes.reserve(scene.meshes.count)
@@ -1179,13 +1242,14 @@ private impl Renderer
             {
                 let index    = cast(u32, result.primitives.count)
                 let material = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
-                let bounds   = primitive.bounds()
+                let item     = ref prepared[index]
+                let bounds   = item.bounds
                 box.add(bounds)
                 result.primitives.add({material: material, center: bounds.center()})
                 let gpu = result.primitives.backPtr()
                 if shareScales
                 {
-                    result.texelScales.add(coordinateScales(primitive))
+                    result.texelScales.add(item.scales)
                 }
 
                 if not primitive.deferred.isEmpty()
@@ -1194,15 +1258,11 @@ private impl Renderer
                     continue
                 }
 
-                var streams = GeometryStreams.build(primitive)
-                let scales = shareScales ? ref result.texelScales[index] : null
-                var eager  = .prepareEagerMesh(mesh, primitive, gpu, index, materials.toSlice(), ref streams, scales)
-                if eager.eagerIndices
+                if item.eager.eagerIndices
                 {
                     // A decoded source is not a resident level. Publish its
                     // base through the same queue as a file-backed mesh.
-                    let source = eager.eager ? ref eager.eager.streams : ref streams
-                    setStreamLayout(gpu, materials[material].key, source.extraSets, source.hasColors, source.flatNormals, withLevels: true)
+                    setStreamLayout(gpu, materials[material].key, item.layout.extraSets, item.layout.hasColors, item.layout.flatNormals, withLevels: true)
                     if placements.isEmpty()
                     {
                         // Count each node's instances without reading its transforms.
@@ -1213,11 +1273,13 @@ private impl Renderer
                         }
                     }
 
-                    eager.eagerPlacements = placements[meshIndex]
-                    result.eagerMeshes.add(#move eager)
+                    item.eager.eagerPlacements = placements[meshIndex]
+                    result.eagerMeshes.add(#move item.eager)
+                    item.eager = {}
                     continue
                 }
 
+                let streams = GeometryStreams.build(primitive)
                 let view    = streams.view(primitive.indices.toSlice())
                 let buffers = try .createGeometry(view)
                 .attachGeometry(gpu, view, buffers, ref materials[material])

@@ -611,7 +611,40 @@ enum ClassicPolicyEdit
     Swag.check(imagePlan.baseReady and imagePlan.uploads.count == 1)
 }
 
-// A whole mesh can publish even when completed pack headers must wait for preparation.
+// The hierarchies of a batch enter as long as their measured publication fits the frame, one at least.
+#test
+{
+    var streaming: MeshStreaming
+    var headers: MeshHeaderQueue
+    streaming.meshes.resize(4)
+    headers.batch.resize(4)
+    for ref header, index in headers.batch
+    {
+        // A live request elsewhere: the header is consumed without being installed.
+        streaming.meshes[index].preparingHead = {index: 1, generation: 1}
+        header.mesh = cast(u32, index)
+        header.clusters.clusters.resize(100)
+    }
+
+    headers.prepared = 4
+    let budget = StreamingFrameBudget.start(true, 33)
+    headers.publish(ref streaming, budget)
+    Swag.require(headers.next == 1, "the first hierarchy measures the device alone")
+
+    streaming.headerClusterNs = 1_000_000_000
+    headers.publish(ref streaming, budget)
+    Swag.require(headers.next == 2, "a hierarchy over the frame still goes alone")
+
+    streaming.headerClusterNs = 0.001
+    headers.prepared = 3
+    headers.publish(ref streaming, StreamingFrameBudget.start(true, 1000))
+    Swag.require(headers.next == 3, "a header that the worker still prepares waits")
+    headers.prepared = 4
+    headers.publish(ref streaming, StreamingFrameBudget.start(true, 1000))
+    Swag.require(headers.next == 4)
+}
+
+// A whole mesh can publish while the worker that prepares the pack headers is busy, and the headers join its next batch.
 #test
 {
     if Swag.jit()
@@ -649,7 +682,6 @@ enum ClassicPolicyEdit
     meshes.meshes[0].head  = header
     meshes.meshes[0].stage = .Header
     meshes.owners.add(header.id(), 0)
-    planner.headers.waiting.resize(64)
 
     scope
     {
@@ -672,13 +704,10 @@ enum ClassicPolicyEdit
         }
 
         Swag.check(meshes.meshes[1].whole and renderer.primitives[1].indexCount != 0)
-        Swag.check(meshes.meshes[0].head == header and planner.headers.waiting.count == 64)
+        Swag.check(meshes.meshes[0].preparingHead == header and planner.headers.waiting.count == 1)
     }
 
     planner.headers.work.wait()
-    planner.headers.waiting.clear()
-    renderer.prepareMeshUploads(meshes, trim: false)
-    Swag.check(meshes.meshes[0].preparingHead == header)
     meshes.stop(0)
 }
 

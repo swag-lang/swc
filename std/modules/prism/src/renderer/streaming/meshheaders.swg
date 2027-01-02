@@ -101,18 +101,18 @@ struct MeshHeaderQueue
     executor: Swag.Executor
     waiting:  Array!{MeshPackHeader}
     batch:    Array!{MeshPackHeader}
-    deferred: Deque!{Streaming.Request}
     next:     u64
+    dropped:  u32     // Raised by the owner that waits for the worker: the rest of `batch` is not prepared.
+    prepared: u32     // Headers of `batch` that the worker has finished, which the frame adopts while the others follow.
 }
 
 impl MeshHeaderQueue
 {
-    // Headers that wait for a target frame, in proportion for a longer one.
-    const FrameHeaders = 64_u64
-
     mtd clear()
     {
+        Swag.atomicStore(ref .dropped, 1)
         .work.wait()
+        Swag.atomicStore(ref .dropped, 0)
         for header in .batch
         {
             Memory.delete(header.pack)
@@ -120,23 +120,30 @@ impl MeshHeaderQueue
 
         .batch.clear()
         .waiting.clear()
-        .deferred.clear()
-        .next = 0
+        .next     = 0
+        .prepared = 0
     }
 
-    mtd publish(streaming: *MeshStreaming, clock: Time.Stopwatch)
+    // Installs the prepared headers. The frame then publishes their hierarchies at once, which costs far more than installing them:
+    // one goes in at least, and the others as long as the time measured for the last ones says that `budget` has room for them.
+    mtd publish(streaming: *MeshStreaming, budget: StreamingFrameBudget)
         where streaming keeps me
         where ends streaming
     {
-        if .work.isPending()
-        {
-            return
-        }
-
-        while .next < .batch.count and clock.elapsedMicroseconds() < streaming.slice(850)
+        let prepared = Swag.atomicLoad(ref .prepared)
+        var clusters = 0_u64
+        while .next < prepared
         {
             let header = ref .batch[.next]
-            .next += 1
+            let total  = clusters + header.clusters.clusters.count
+            if clusters and budget.clock.isRunning() and
+               (streaming.headerClusterNs <= 0 or not budget.hasRoom(cast(f64, total) * streaming.headerClusterNs / 1000))
+            {
+                break
+            }
+
+            clusters = total
+            .next    += 1
             let mesh = ref streaming.meshes[header.mesh]
             if mesh.preparingHead == header.request
             {
@@ -157,7 +164,8 @@ impl MeshHeaderQueue
         if not .work.isPending() and .next == .batch.count and not .waiting.isEmpty()
         {
             .batch.clear()
-            .next = 0
+            .next     = 0
+            .prepared = 0
             for ref header in .waiting
             {
                 if streaming.meshes[header.mesh].preparingHead == header.request
@@ -186,9 +194,14 @@ impl MeshHeaderQueue
                 defer span.finish()
                 for ref header in queue.batch
                 {
-                    let files = cache ? cache.packFiles(header.path, source) : source
-                    header.prepare(loader, files)
+                    if not Swag.atomicLoad(ref queue.dropped)
+                    {
+                        let files = cache ? cache.packFiles(header.path, source) : source
+                        header.prepare(loader, files)
+                    }
+
                     loader.release(header.request)
+                    discard Swag.atomicAdd(ref queue.prepared, 1)
                 }
             },
                          executor: ref .executor)

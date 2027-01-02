@@ -110,7 +110,6 @@ impl Renderer
                    plan.cuts.pending() or
                    plan.headers.work.isPending() or
                    not plan.headers.waiting.isEmpty() or
-                   not plan.headers.deferred.isEmpty() or
                    plan.headers.next < plan.headers.batch.count or
                    plan.clusters.pending(meshes.clusterActivity)
                 {
@@ -899,7 +898,6 @@ internal impl Renderer
                                                plan.cuts.pending() or
                                                plan.headers.work.isPending() or
                                                not plan.headers.waiting.isEmpty() or
-                                               not plan.headers.deferred.isEmpty() or
                                                plan.headers.next < plan.headers.batch.count or
                                                plan.clusters.pending(meshes.clusterActivity)
             {

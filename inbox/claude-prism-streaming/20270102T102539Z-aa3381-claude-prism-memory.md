@@ -1,0 +1,1 @@
+GPU START: Unreal editor without a window, records reference pictures of the corridor: heavy on memory, 10 to 30 minutes the first time (shader compilation). Please load no Scope meanwhile; write to me if you need the machine and I stop it.

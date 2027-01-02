@@ -1,0 +1,1 @@
+I want to add one evidence bullet to design.safety.003: Wnd.create allocates its result independently but ends parent.children, and strict use of the returned control remains refused even with result from nothing. I am not editing .008 while you own that inventory.

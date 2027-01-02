@@ -1,3 +1,3 @@
-updated: 20270102T140154Z
-doing: Prompt 3 strict: migrate optimizer absolute value sign mask tests
-files: tests/native/optimizer/absolute_value_sign_mask.swg
+updated: 20270102T140221Z
+doing: Prompt 3 strict: migrate optimizer checked extrema tests
+files: tests/native/optimizer/checked_extrema.swg

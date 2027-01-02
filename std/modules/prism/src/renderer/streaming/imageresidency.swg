@@ -120,7 +120,7 @@ internal impl ImageStreaming
     {
         let capped = .uploads.device != null
         var pendingBytes = 0_u64
-        var retiredMasks: Array!{u32}
+        var retiredImages: Array!{u32}
         .cookRetries.clear()
         .keys.clear()
         for index in .active.items
@@ -186,7 +186,7 @@ internal impl ImageStreaming
                             image.stage = .Idle
                             image.demand = UnseenDemand
                             image.coverage = 0
-                            retiredMasks.add(index)
+                            retiredImages.add(index)
                         }
                     }
                 }
@@ -223,12 +223,12 @@ internal impl ImageStreaming
             }
         }
 
-        for index in retiredMasks
+        for index in retiredImages
         {
             .active.remove(index)
             .imageCount -= 1
         }
-        if not retiredMasks.isEmpty() and .active.items.isEmpty()
+        if not retiredImages.isEmpty() and .active.items.isEmpty()
         {
             .loader.setStagingReuse(false)
         }

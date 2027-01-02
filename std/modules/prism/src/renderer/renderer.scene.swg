@@ -22,6 +22,7 @@ internal struct DecodedImageCook
     scene:   Shared!{Scene}               // A view retains its scene without copying its pixels.
     index:   u32
     cutoffs: MaskCutoffs
+    cook:    bool
     color:   bool
     data:    bool
     memory:  Shared!{Cook.MemoryCharge}    // Charge for an owned snapshot, if any.
@@ -51,11 +52,12 @@ impl Renderer
     // device samples their format. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
     // from the same scene.
     //
-    // Decoded mask images that need coverage-preserving mipmaps are cooked asynchronously. A
-    // neutral texture is visible until the cook is published by a later frame or by
-    // [[Prism.Renderer.serviceStreaming]]. The renderer copies the source pixels before returning;
+    // Decoded images are prepared asynchronously. A neutral texture is visible until the image
+    // is published by a later frame or by [[Prism.Renderer.serviceStreaming]]. When texture cooking
+    // is enabled, the worker cooks the mip chain; otherwise the device builds it from level zero.
+    // The renderer copies the source pixels before returning;
     // if their memory cannot be reserved, upload fails without replacing the active scene.
-    // Compile-time execution has no workers and refuses a scene that needs this cook.
+    // Compile-time execution has no workers and refuses a scene that needs this preparation.
     //
     // Images the importer left in their files ([[Prism.Scene.imageFiles]]) are streamed instead:
     // each is drawn with a neutral texel until the smallest levels of its file arrive, then gains
@@ -92,8 +94,8 @@ impl Renderer
     // Extract a [[Prism.RenderWorld]] before moving `scene` here. The renderer keeps the
     // scene only while its background cooks need it. The scene is consumed even when
     // upload fails; a memory shortage can leave its cooks queued while frames continue.
-    // Decoded images needing mip chains use neutral textures until those chains are published.
-    // Compile-time execution has no workers and refuses scenes needing those cooks.
+    // Decoded images use neutral textures until their background preparation is published.
+    // Compile-time execution has no workers and refuses scenes needing this preparation.
     // `viewSettings` has the same purpose as in [[Prism.Renderer.upload]].
     mtd uploadOwned(scene: #move Scene, viewSettings: [..] const RenderSettings = []) fail
     {
@@ -1321,58 +1323,36 @@ private impl Renderer
 
             let cutoffs = uses[index].cookMaskCutoffs()
             let authoredLevels = index < scene.compressedImages.count and scene.compressedImages[index].levels != 0
-            let maskCook = not cutoffs.isEmpty() and not authoredLevels and .cooking.textures and .cooking.onDemand
-            let ownedCook = sharedScene.hasValue()
-            if maskCook or ownedCook
+            let cookMipmaps = .cooking.textures and .cooking.onDemand
+            let maskCook = not cutoffs.isEmpty() and not authoredLevels and cookMipmaps
+            // Compile-time execution has no worker threads, so it cannot enqueue
+            // this cook without running it on the caller.
+            if Swag.jit()
             {
-                // Compile-time execution has no worker threads, so it cannot enqueue
-                // this cook without running it on the caller.
-                if Swag.jit()
-                {
-                    fail Errors.UnsupportedFormatError{"asynchronous image cooking is unavailable during compile-time execution"}
-                }
-                let source = Memory.new!{DecodedImageCook}()
-                defer #fail Memory.delete(source)
-                source.cutoffs = maskCook ? cutoffs : MaskCutoffs{}
-                source.color   = uses[index].color
-                source.data    = uses[index].data
-                if sharedScene.hasValue()
-                {
-                    source.scene = sharedScene
-                    source.index = cast(u32, index)
-                }
-                else
-                {
-                    source.memory = Cook.reserveProcessCookMemory(Math.max(image.pixels.count, 1), .assetDecodeBudget, .Textures)
-                    if not source.memory.hasValue()
-                    {
-                        fail Cook.MemoryBudgetError{"the decoded mask snapshot exceeds the available cook memory"}
-                    }
-                    source.memory.getMutable()!.setIdle(true)
-                    source.image = image
-                }
-                result.decodedImages[index] = source
-                continue
+                fail Errors.UnsupportedFormatError{"asynchronous image preparation is unavailable during compile-time execution"}
             }
-
-            var pixels = image.convertedSamplesTo(.RGBA8)
-            pixels.flip()
-            let pixelBytes = pixels.pixels.toSlice()
-            var desc       = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
-            if uses[index].color
+            let source = Memory.new!{DecodedImageCook}()
+            defer #fail Memory.delete(source)
+            source.cutoffs = maskCook ? cutoffs : MaskCutoffs{}
+            source.cook    = cookMipmaps
+            source.color   = uses[index].color
+            source.data    = uses[index].data
+            if sharedScene.hasValue()
             {
-                result.colorTextures[index] = try me.createMaterialTexture(desc, pixelBytes)
-                result.textureBytes += textureBytes(desc)
-                result.colorEntries[index]  = try .device.createTextureDescriptor(result.colorTextures[index])
+                source.scene = sharedScene
+                source.index = cast(u32, index)
             }
-
-            if uses[index].data
+            else
             {
-                desc.format           = .Rgba8
-                result.dataTextures[index]  = try me.createMaterialTexture(desc, pixelBytes)
-                result.textureBytes += textureBytes(desc)
-                result.dataEntries[index]   = try .device.createTextureDescriptor(result.dataTextures[index])
+                source.memory = Cook.reserveProcessCookMemory(Math.max(image.pixels.count, 1), .assetDecodeBudget, .Textures)
+                if not source.memory.hasValue()
+                {
+                    fail Cook.MemoryBudgetError{"the decoded image snapshot exceeds the available cook memory"}
+                }
+                source.memory.getMutable()!.setIdle(true)
+                source.image = image
             }
+            result.decodedImages[index] = source
         }
 
         return result

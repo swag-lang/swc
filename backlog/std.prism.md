@@ -1365,13 +1365,15 @@ window samples the scene texture directly. Headless callers can request CPU read
   1280x720 spent 4.69 s in `Upload scene resources` with eager import. `Renderer.uploadScene`
   converts and flips decoded images and builds vertex streams in the same loops that
   create device resources.
-- Progress: decoded images needing mip chains in scene-owned views use neutral bindings until
-  dedicated background cooks publish them, including separate color and data levels for shared
-  uses. The views retain the source without copying it. Scenes whose images are all decoded no
-  longer scan geometry for texture demand, which needs no per-vertex density for whole images.
-- Evidence: decoded image conversion through borrowed `Renderer.upload`, `GeometryStreams.build`,
-  eager mesh keys and device resource creation still happen during scene integration. Replacing a
-  scene also joins its abandoned streaming work. These paths can still delay a frame.
+- Progress: decoded images use neutral bindings until background preparation publishes them.
+  With texture cooking enabled, dedicated workers build their mip chains, including separate color
+  and data levels for shared uses. Scene-owned views retain the source without copying it.
+  Scenes whose images are all decoded no longer scan geometry for texture demand, which needs no
+  per-vertex density for whole images.
+- Evidence: snapshots of decoded pixels through borrowed `Renderer.upload`, `GeometryStreams.build`,
+  eager mesh keys and device resource creation still happen during scene integration. With texture
+  cooking disabled, the device still generates mipmaps after background pixel preparation. Replacing
+  a scene also joins its abandoned streaming work. These paths can still delay a frame.
 - Measured: `renderer.maskframes.swg` uses a RecordingDevice and four decoded 1024-square
   masks, with ten alternating fresh processes on the cloud host after other sessions paused
   their builds. From b1a507d81a to 820b26f246, median upload fell from 18.6 to 16.2 ms, but

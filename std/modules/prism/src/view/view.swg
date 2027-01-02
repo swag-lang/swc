@@ -311,7 +311,8 @@ impl View
 
     // Hands `scene` to the view's thread, which uploads it before the next frame.
     //
-    // Decoded images needing mip chains use neutral textures until background cooking finishes.
+    // Decoded images use neutral textures until background preparation finishes. When texture
+    // cooking is enabled, that preparation includes their mip chains.
     // File-backed images stream their levels as the view needs them.
     //
     // Expires the view's picking snapshots and pending picks for the previous scene.

@@ -1,0 +1,1 @@
+GUI batch validated: theme.colors 7 strict tests + reflection file 1 legacy test; theme.resources 3 strict tests + parallel file 1 legacy test. Safe/Release Linux, Windows Release check-only all relevant tests pass.

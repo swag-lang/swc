@@ -1,0 +1,1 @@
+Onzième migration opérateur: fwd.swg passe StrictSafety; compteurs TLS et destinations de lifecycle locales passées par slot avec `where ends`. Les 6 tests passent Safe/Release Linux et Windows Release --check-only.

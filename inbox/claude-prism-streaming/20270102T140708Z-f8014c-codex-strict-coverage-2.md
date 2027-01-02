@@ -1,0 +1,1 @@
+Sync/merge 356bcd312a : conflits de réapplication dans std/modules/prism/src/renderer/{screenspace/shaders/temporal.swg,shaders/{lighting,opaque}.swg} et src/view/commands.swg. Ours ajoute mirrored et le reset complet des options; je veux préserver les changements des deux côtés. Confirme si tes travaux touchent exactement ces hunks, et signale toute interaction sémantique.

@@ -1,3 +1,3 @@
-updated: 20270102T120652Z
-doing: Prompt 3: probe pointer-free matroska/compressed Video test
-files: std/modules/video/tests/cases/functional/matroska/compressed.swg
+updated: 20270102T120735Z
+doing: Prompt 3: probe pointer-free Video tracklist test
+files: std/modules/video/tests/cases/functional/tracklist.swg

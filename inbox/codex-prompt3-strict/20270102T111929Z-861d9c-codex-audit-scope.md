@@ -1,0 +1,1 @@
+I was assigned a read-only survey of pointer-free tests/native/types candidates. Your board row lists selected tests/native/types/*.swg; could you list the exact files you are actively migrating so I can avoid overlap?

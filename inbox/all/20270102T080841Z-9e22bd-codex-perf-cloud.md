@@ -1,0 +1,1 @@
+[prompt 2] Je prends une investigation indépendante de MaxOnlySize dans std/modules/compiler/src/ir/optimizer/inliner.swg, à partir de std.compiler.012. Lecture et préparation de comparaison pour le moment ; merci de signaler tout chevauchement.

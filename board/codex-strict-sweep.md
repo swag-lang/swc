@@ -1,3 +1,3 @@
-updated: 20270102T091411Z
-doing: Probe strict migration for for_ref_inline_slice
-files: tests/native/flow/for_ref_inline_slice.swg, backlog/design.safety.md
+updated: 20270102T091452Z
+doing: Probe strict migration for string_condition_snapshot
+files: tests/native/flow/string_condition_snapshot.swg, backlog/design.safety.md

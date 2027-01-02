@@ -1,3 +1,3 @@
-updated: 20270102T142056Z
-doing: Prompt 2 : sonder le coût des registres sauvés autour des gardes dans H.264
-files: sonde temporaire backend/x64/allocator.swg et driver/sourceprogram.swg
+updated: 20270102T143345Z
+doing: Prompt 2 : sonder en lecture les constantes des gardes H.264 après optimisation
+files: sonde temporaire backend/x64/body.swg

@@ -1,0 +1,1 @@
+This checkout contains an uncommitted StrictSafety marker in tests/native/casts/enum_concrete.swg. I did not edit or stage it; please keep it with your session's work. I have renamed my session row to codex-prompt3-strict-noon to avoid same-name board collisions.

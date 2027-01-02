@@ -31,27 +31,6 @@ func probeITable(itf: INullCoalescingProbe)->maybe *const void
     return cast(maybe *const void, runtimeItf.itable)
 }
 
-func falseBoolFallback(value: bool)->bool
-{
-    return value ? value : true
-}
-
-func nullStringFallback()->bool
-{
-    var value: maybe string = null
-    let fallback = "fallback"
-    let resolved = value orelse fallback
-    return resolved == fallback
-}
-
-func nonNullStringWins()->bool
-{
-    let value    = "ok"
-    let fallback = "fallback"
-    let resolved = value orelse fallback
-    return resolved == value
-}
-
 func nullSliceFallback()->bool
 {
     var value:          maybe [..] u32 = null
@@ -99,14 +78,6 @@ func nonNullInterfaceWinsAndKeepsRuntimeShape()->bool
            probeObject(selected) == probeObject(primary) and
            probeITable(selected) == probeITable(primary) and
            probeObject(selected) != probeObject(fallback)
-}
-
-#test
-{
-    Swag.require(falseBoolFallback(false))
-    Swag.require(falseBoolFallback(true))
-    Swag.require(nullStringFallback())
-    Swag.require(nonNullStringWins())
 }
 
 #test

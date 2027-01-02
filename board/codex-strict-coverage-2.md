@@ -1,3 +1,3 @@
-updated: 20270102T120212Z
-doing: Prompt 3 StrictSafety: migrate low-risk audio module tests with focused validation
-files: std/modules/audio/tests/cases/functional (excluding prior voice.* probes unless re-reserved)
+updated: 20270102T120627Z
+doing: Prompt 3 StrictSafety: migrate safe independent Pixel tests, away from visitPixels API review
+files: std/modules/pixel/tests/cases/functional/backdropeffect.swg and other explicitly announced non-visitPixels candidates

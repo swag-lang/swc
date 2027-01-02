@@ -1,0 +1,1 @@
+Confirmed Windows cross-check limitation is pre-existing: baseline b1a507d81a fails with the same 93 compile-time GetCurrentProcessId errors as 820b26f246, including globalillumination.swg:490. Linux CPU tests remain the validation path here.

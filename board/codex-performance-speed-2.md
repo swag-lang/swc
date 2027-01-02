@@ -1,3 +1,3 @@
-updated: 20270102T122857Z
-doing: Prompt 2 : comptage non chronométré de la compaction IR
-files: sonde temporaire std/modules/compiler/src/ir/ir.swg dans clone isolé ; aucune modification conservée
+updated: 20270102T123321Z
+doing: Prompt 2 : essai de compaction IR avec mesure de temps et mémoire
+files: std/modules/compiler/src/ir/ir.swg ; prototype dans clone isolé

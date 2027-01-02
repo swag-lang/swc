@@ -1,13 +1,14 @@
 #global internal
 #global namespace Viewers.Film
 
-using Core, Gui
+using Core, Gui, Video
 
 namespace FilmCommands
 {
     const Speed           = "scope.video.setSpeed"
     const Volume          = "scope.video.setVolume"
     const Audio           = "scope.video.selectAudioTrack"
+    const Program         = "scope.video.selectProgram"
     const Subtitle        = "scope.video.selectSubtitle"
     const SubtitleStyle   = "scope.video.subtitleStyle"
     const Chapters        = "scope.video.chapters"
@@ -37,6 +38,12 @@ struct AudioOptions
 {
     #[CommandLine.ArgParams(help: "Number of the audio track, from 1.")]
     track: u32
+}
+
+struct ProgramOptions
+{
+    #[CommandLine.ArgParams(help: "Number of the program, as the stream lists it.")]
+    program: u32
 }
 
 struct SubtitleOptions
@@ -69,8 +76,77 @@ struct SubtitleStyleOptions
     delay: f64
 }
 
+// Program chosen for each multiplexed stream, kept for the session.
+private struct ProgramChoice
+{
+    fileName: String
+    program:  u32
+}
+
+private var g_ProgramChoices: Array!{ProgramChoice}
+
+// Returns the program the reader chose for `fileName`, or zero for the default one.
+func chosenProgram(fileName: string)->u32
+{
+    for ref choice in g_ProgramChoices where Path.equals(choice.fileName, fileName)
+    {
+        return choice.program
+    }
+
+    return 0
+}
+
+private func rememberProgram(fileName: string, program: u32)
+{
+    for ref choice in g_ProgramChoices where Path.equals(choice.fileName, fileName)
+    {
+        choice.program = program
+        return
+    }
+
+    g_ProgramChoices.add({String.from(fileName), program})
+}
+
 impl Panel
 {
+    // Lists the programs that declare pictures, in the order of the stream.
+    mtd const playablePrograms()->Array!{ProgramInfo}
+    {
+        var result: #returntype
+        for index in .video.programCount()
+        {
+            let program = .video.program(index)
+            if program.hasPictures
+            {
+                result.add(program)
+            }
+        }
+
+        return result
+    }
+
+    // Reopens the file on another program, through the reload that keeps the reading session.
+    mtd selectNamedProgram(arguments: [..] const string)
+    {
+        var options: ProgramOptions
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
+
+        if options.program == .video.programNumber()
+        {
+            return
+        }
+
+        for program in .playablePrograms() where program.number == options.program
+        {
+            rememberProgram(.openFileName, program.number)
+            .sendCommandEvent("scope.reload")
+            return
+        }
+    }
+
     mtd setNamedVolume(arguments: [..] const string)
     {
         var options: VolumeOptions
@@ -269,6 +345,14 @@ impl Panel
                                    list: false,
                                    argumentHelp: "Use track: with a one-based audio track number.",
                                    argumentType: AudioOptions)
+        entries.addArgumentCommand(FilmCommands.Program,
+                                   local.cmd_Program,
+                                   .Rows,
+                                   func|view = me|(args) { view.selectNamedProgram(args) },
+                                   disabled: not ready,
+                                   list: false,
+                                   argumentHelp: "Use program: with a program number of the stream.",
+                                   argumentType: ProgramOptions)
         entries.addArgumentCommand(FilmCommands.Subtitle,
                                    local.cmd_Subtitles,
                                    .Wrap,
@@ -305,6 +389,15 @@ impl Panel
             let track = unwrap .video.audioTrack(index)
             let title = Format.toString("% · %", local.ui_OptionAudio, audioTrackTitle(index, track))
             entries.addOptionInvocation(FilmCommands.Audio, "track", Format.toString("%", index + 1), title, .AudioTracks, checked: index == .audioTrackIndex)
+        }
+
+        let programs = .playablePrograms()
+        if programs.count > 1
+        {
+            for program in programs
+            {
+                entries.addOptionInvocation(FilmCommands.Program, "program", Format.toString("%", program.number), programTitle(program.number), .Rows, checked: program.number == .video.programNumber())
+            }
         }
 
         entries.addInvocation(FilmCommands.Subtitle, ["source: Off"], Format.toString("% · %", local.ui_OptionSubtitles, local.ui_SubtitleOff), .Wrap, checked: .subtitleSource == .Off)

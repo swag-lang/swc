@@ -303,18 +303,6 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   are visible, and playback never stalls while it runs.
 - Related: std.neural.010, app.scope.video.018, app.scope.search.007
 
-### app.scope.video.022 — Choose a program of a transport stream
-
-- Tags: #feature #ui #video
-- Evidence: a transport stream can carry several programs. `Reader.program` lists them and
-  `Reader.open` takes the one to play, but the viewer always opens the first one with decodable
-  pictures and does not say that others exist.
-- Next: name the programs beside the audio and subtitle tracks and reopen the stream on the
-  chosen one.
-- Done when: a multi-program fixture opens on its default program, each playable program can be
-  chosen from the track menu and by command, and the other choices keep working after the switch.
-- Related: app.scope.video.019
-
 ### app.scope.video.023 — Verify the subtitle menu picture under load
 
 - Tags: #test #flaky #audio #video

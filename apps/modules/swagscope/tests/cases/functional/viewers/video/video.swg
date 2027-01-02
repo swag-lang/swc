@@ -2350,3 +2350,32 @@ func refreshPictureSubtitle(view: *Film.Panel)
 
     Swag.require(found == 1 and view.video.audioTrackCount() == 0)
 }
+
+// A transport stream of several programs opens on its default one and reopens on the chosen one.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ts/two-programs.ts"), false)
+    var view   = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
+    waitForVideoFrame(view)
+    Swag.require(view.video.programNumber() == 10 and view.video.width() == 96 and view.video.audioTrackCount() == 1)
+    Swag.require(Utf8.contains(view.details, "Program 10"), view.details)
+
+    let strings = Film.texts()
+    host.activateOptionRowWhenShown(strings.ui_OptionProgram)
+    host.thenActivateOptionRow("Program 20")
+    view.showTracks()
+    Swag.require(host.autoHandled)
+    completeQueuedViewerFile(ref host, window)
+
+    view = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
+    waitForVideoFrame(view)
+    Swag.require(view.video.programNumber() == 20 and view.video.width() == 64 and view.video.audioTrackCount() == 0)
+
+    // The command goes back, and the choices of the first program come back with it.
+    view.sendCommand!{Film.ProgramOptions}(Film.FilmCommands.Program, {program: 10})
+    completeQueuedViewerFile(ref host, window)
+    view = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
+    waitForVideoFrame(view)
+    Swag.require(view.video.programNumber() == 10 and view.video.audioTrackCount() == 1)
+}

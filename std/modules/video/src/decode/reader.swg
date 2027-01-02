@@ -179,6 +179,7 @@ internal interface IProgramDecoder
     mtd selectProgram(number: u32)
     mtd const programCount()->u32
     mtd const program(index: u32)->ProgramInfo
+    mtd const programNumber()->u32
 }
 
 // Optional decoder capability exposing sound tracks carried by a video container.
@@ -885,6 +886,9 @@ impl Reader
 
     // Returns the number of programs the stream declares, or zero in a format without programs.
     mtd const programCount()->u32 => .programDecoder ? .programDecoder.programCount() : 0
+
+    // Returns the number of the program being read, or zero in a format without programs.
+    mtd const programNumber()->u32 => .programDecoder ? .programDecoder.programNumber() : 0
 
     // Returns program `index` in the order the stream lists them.
     //

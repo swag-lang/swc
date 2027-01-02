@@ -224,6 +224,7 @@ struct Panel
     // Opening and decoding run on the same persistent worker, preserving codec allocator and
     // thread affinity. `openState` holds one of the `Open` states.
     openFileName:         String
+    requestedProgram:     u32              // Program of a multiplexed stream chosen for this file, zero for the default.
     pendingVideo:         Reader
     fileVersion:          File.Version     // Handed to the GUI with the opened reader.
     openFailure:          Viewer.FailureDiagnostic
@@ -1495,7 +1496,13 @@ private impl Panel
         }
 
         let rate = .video.frameRate().framesPerSecond()
-        return Format.toString("% × % · %{f2} fps", .video.width(), .video.height(), rate)
+        var result = Format.toString("% × % · %{f2} fps", .video.width(), .video.height(), rate)
+        if .playablePrograms().count > 1
+        {
+            result = Format.toString("% · %", result, programTitle(.video.programNumber()))
+        }
+
+        return result
     }
 
     // Publishes the reader opened by the background worker and starts picture production.
@@ -1753,6 +1760,11 @@ private impl Panel
 
             entries.add(strings.cmd_Speed, .PlaybackSpeed, func|view = me|() { view.showChoices(view.optionsButton, func|view|(page) { view.describeSpeeds(page) }) }, bindId: "scope.video.speed")
             entries.add(texts.cmd_Options, .Options, func|view = me|() { view.showOptions() }, bindId: "scope.video.options")
+            if .playablePrograms().count > 1
+            {
+                entries.add(strings.cmd_Program, .Rows, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describePrograms(page) }) }, bindId: "scope.video.program")
+            }
+
             .describeChapterCommands(entries)
             return
         }
@@ -1789,6 +1801,7 @@ private impl Panel
         entries.add(strings.cmd_PlaybackHelp, .Information, func|view = me|() { view.showPlaybackHelp() }, bindId: "scope.video.playbackHelp")
         entries.add(strings.cmd_AudioTrack, .AudioTracks, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeAudioTracks(page) }) }, disabled: not .audio or .video.audioTrackCount() < 2, bindId: "scope.video.audioTrack")
         entries.add(strings.cmd_Tracks, .AudioTracks, func|view = me|() { view.showTracks() }, disabled: not .tracksButton.isEnabled(), bindId: "scope.video.tracks")
+        entries.add(strings.cmd_Program, .Rows, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describePrograms(page) }) }, disabled: .playablePrograms().count < 2, bindId: "scope.video.program")
         entries.add(strings.cmd_Speed, .PlaybackSpeed, func|view = me|() { view.showChoices(view.optionsButton, func|view|(page) { view.describeSpeeds(page) }) }, bindId: "scope.video.speed")
         entries.add(texts.cmd_Options, .Options, func|view = me|() { view.showOptions() }, bindId: "scope.video.options")
     }
@@ -2011,6 +2024,7 @@ private impl Panel
 
         result.refreshTransport()
         result.openFileName = host.fileName()
+        result.requestedProgram = chosenProgram(result.openFileName)
 
         // The sound device comes online while the file opens, so the first picture does not
         // wait for it; see [[Sound.warmEngine]].
@@ -2040,13 +2054,30 @@ private impl Panel
     }
 }
 
+// Opens the chosen program, and the default one when the file no longer gives its pictures.
+private func openChosenProgram(fileName: string, program: u32)->Reader fail
+{
+    if program
+    {
+        var chosen = catch Reader.open(fileName, program: program) orelse {}
+        if chosen.width() and chosen.height()
+        {
+            return #move chosen
+        }
+
+        chosen.close()
+    }
+
+    return try Reader.open(fileName)
+}
+
 // Opens the container and keeps its run-ahead queue full on the same persistent thread, until the
 // view cancels it.
 //
 // Keeping both phases on one runtime context avoids moving codec allocations between thread caches.
 private func openViewerReader(view: *Panel)->bool
 {
-    var video = catch Reader.open(view.openFileName) as e
+    var video = catch openChosenProgram(view.openFileName, view.requestedProgram) as e
     {
         view.openFailure = Viewer.FailureDiagnostic.fromError(e)
         Atomic.exchange(ref view.openState, OpenFailed)

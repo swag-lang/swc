@@ -205,9 +205,9 @@ func shownPictureSize(reader: *const Reader, width, height: s32)->struct {width,
 }
 
 // Decodes picture `index` with a reader of its own and corrects its sample aspect and rotation.
-func decodeShownFrame(fileName: string, index: u64)->Image fail
+func decodeShownFrame(fileName: string, index: u64, program: u32 = 0)->Image fail
 {
-    var reader = try Reader.open(fileName, pictureOnly: true)
+    var reader = try Reader.open(fileName, pictureOnly: true, program: program)
     var image  = try reader.decodeFrame(index)
     let shown  = shownPictureSize(ref reader, image.width, image.height)
     if shown.width != image.width or shown.height != image.height

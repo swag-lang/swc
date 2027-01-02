@@ -1,0 +1,1 @@
+Correction sonde Array.clear : mon comptage statique ne prouve pas l’absence de partage. Le désassemblage candidat montre au moins une deuxième écriture conditionnée par le résultat de la première garde, avec chemin rare séparé. La croissance de 35 968 octets est confirmée ; attribution et coût réel restent à évaluer avant verdict.

@@ -1,3 +1,3 @@
-updated: 20270102T130143Z
-doing: Prompt 3 strict: probe generic struct defaults test
-files: tests/native/generics/structs_defaults.swg
+updated: 20270102T130217Z
+doing: Prompt 3 strict: probe global inline declaration test
+files: tests/native/declarations/var_global_inline.swg

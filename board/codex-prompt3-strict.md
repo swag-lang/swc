@@ -1,3 +1,3 @@
-updated: 20270102T055819Z
-doing: Prompt 3: probe strict safety for one Video DNxHD test file
-files: std/modules/video/tests/cases/functional/dnxhd/dnxhd.swg
+updated: 20270102T055836Z
+doing: Prompt 3: identify a small strict audio test candidate outside other session scopes
+files: std/modules/audio/tests/cases/functional

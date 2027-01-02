@@ -1,3 +1,3 @@
-updated: 20270102T132847Z
-doing: Prompt 3 strict: migrate native early-return loop filter fixture
-files: tests/native/compiler/for_where_early_return.swg; backlog/design.safety.md
+updated: 20270102T133448Z
+doing: Prompt 3 strict: migrate scalar native optimizer tests
+files: tests/native/optimizer/absolute_value_sign_mask.swg; backlog/design.safety.md

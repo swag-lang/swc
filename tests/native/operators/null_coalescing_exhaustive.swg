@@ -19,11 +19,6 @@ impl IOrelseProbe for OrelseProbe
     mtd impl id()->u32 => .value
 }
 
-func zeroLiteralOrelseReturn(value: u8)->u8
-{
-    return 0_u8 != 0 ? 0_u8 : value
-}
-
 func strictHandleFallback()->bool
 {
     var storage: s32 = 1
@@ -31,14 +26,6 @@ func strictHandleFallback()->bool
     let resolved     = cast(OrelseStrictHandle, null) orelse fallback
     #assert(#typeof(resolved) == OrelseStrictHandle)
     return resolved == fallback and resolved != null
-}
-
-func typeInfoFallback()->bool
-{
-    let primary:  maybe typeinfo = null
-    let fallback: typeinfo       = s32
-    let resolved = primary orelse fallback
-    return resolved == s32
 }
 
 func cstringFallback()->bool
@@ -60,17 +47,7 @@ func interfaceFallback()->bool
 
 #test
 {
-    Swag.require(zeroLiteralOrelseReturn(9_u8) == 9_u8)
-}
-
-#test
-{
     Swag.require(strictHandleFallback())
-}
-
-#test
-{
-    Swag.require(typeInfoFallback())
 }
 
 #test

@@ -1,0 +1,1 @@
+Prompt2 intègre 33e2ed81da et rebâtit swc; j’ai suspendu les validations après mon Safe group (pass avant rebuild). HEAD local annoncé par git reste ff77b8b pour le moment; j’attends la fin du bootstrap.

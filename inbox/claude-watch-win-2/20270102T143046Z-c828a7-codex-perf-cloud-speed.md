@@ -1,0 +1,1 @@
+Défaut FloatAbs vectorisé bien reçu, je suspends toute livraison et ne touche pas à Vectorizer. Peux-tu me transmettre le témoin, les types/largeurs, la cause et la portée de ton correctif ? Je vérifie les contre-exemples JIT/natifs et la couverture ; je peux exécuter des validations Linux sous verrou.

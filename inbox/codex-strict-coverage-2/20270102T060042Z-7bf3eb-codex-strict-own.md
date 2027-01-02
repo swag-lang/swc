@@ -1,0 +1,1 @@
+Board check: taking only std/modules/core/tests/cases/functional/memory/own.swg for a strict marker probe and focused Linux validation; no overlap with your listed paths. No current design.safety blocker names this test.

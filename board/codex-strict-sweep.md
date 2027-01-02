@@ -1,3 +1,3 @@
-updated: 20270102T130841Z
-doing: Prompt 3 strict: probe compiler context operation test
-files: tests/native/compiler/context.swg
+updated: 20270102T130906Z
+doing: Prompt 3 strict: probe native include macro test
+files: tests/native/compiler/include.swg

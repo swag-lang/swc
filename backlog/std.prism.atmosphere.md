@@ -27,9 +27,15 @@ lives in [post-processing](std.prism.postprocess.md).
   lighting/environment.swg. Update direct light each frame. Reuse panorama, cubes and
   descriptors across frames in flight. Compare indirect updates at 1, 5, 15 and 60 Hz with
   angular and radiance error triggers. Blend successive states and refresh on time jumps.
+  Prepare and bake without running a cook on the frame caller. Preserve the current or neutral
+  environment while work waits for memory or the device, publish completed resources safely
+  across frames, and cancel obsolete work without joining it on the render path.
 - Evidence: Exact f32 changes trigger an uncached bake including specular, sheen and irradiance.
   At 60 Hz even 60 seconds of real time from 06:00 yield 3,600 distinct hours. A 128 × 64
   RGBA32F upload each time would total 450 MiB.
+- Evidence: `prepareFrameEnvironment` also invokes the studio bake directly on the frame path.
+  The baker can convert pixels, read the cache and submit GPU filtering and cache readback there;
+  moving its mutable device calls to an arbitrary worker would violate device ownership.
 - Done when: Steady time causes no repeat bake. Continuous motion avoids per-frame texture
   creation after warmup. Report p95 CPU and GPU cost, irradiance error and highlight lag against
   every-frame updates. Test two views, sunset, a tint edit and allocation failure with retry.

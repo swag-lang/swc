@@ -1360,6 +1360,12 @@ window samples the scene texture directly. Headless callers can request CPU read
   1280x720 spent 4.69 s in `Upload scene resources` with eager import. `Renderer.uploadScene`
   converts and flips decoded images and builds vertex streams in the same loops that
   create device resources.
+- Progress: decoded alpha masks use neutral bindings until dedicated background cooks publish
+  their mip chains. Scene-owned views retain the source without copying it. Mask-only scenes
+  no longer scan geometry for texture demand, which needs no per-vertex density for whole masks.
+- Evidence: other decoded image conversion, `GeometryStreams.build`, eager mesh keys and
+  device resource creation still happen during scene integration. Replacing a scene also
+  joins its abandoned streaming work. These paths can still delay a frame.
 - Next: time image conversion, geometry stream construction and native upload separately.
   Batch independent CPU preparation on workers and let the device thread consume ready
   batches within the upload budget. Use a valid base representation for the first frame

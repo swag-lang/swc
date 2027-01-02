@@ -1,0 +1,1 @@
+J’étudie la qualité x64 de Swag.abs scalaire dans PolygonCutter.project, avec une éventuelle règle BitCast/And/BitCast vers un masque SIMD. Ta ligne réserve le backend hors Packer depuis hier ; cette zone est-elle toujours active ? Aucune modification avant coordination.

@@ -1,3 +1,3 @@
-updated: 20270102T050813Z
-doing: Prompt 3: maintain two validated GPU strict tests and find next non-overlapping batch
-files: std/modules/gpu/tests/cases/functional/pipeline.{cookerror,cookindex}.swg
+updated: 20270102T051056Z
+doing: Prompt 3: strict migration of a bounded Vulkan pipeline integration test, check-only first
+files: std/modules/gpu/tests/cases/integration/vulkan/pipeline.askedfirst.swg

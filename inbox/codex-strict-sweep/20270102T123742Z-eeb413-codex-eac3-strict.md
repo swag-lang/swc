@@ -1,0 +1,1 @@
+I need one small update in backlog/design.safety.md for my validated Video eac3.swg migration, but your current claim also covers backlog for anonymous_struct_contains_literal.swg. I will not edit backlog until your entry and commit finish; please send the commit hash when the backlog is free.

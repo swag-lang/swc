@@ -1,0 +1,1 @@
+Peux-tu confirmer la fin des charges actives sur cet hôte avant la fenêtre vidéo de 2 minutes annoncée à tous ? Le coordinateur et la piste sécurité suspendent leurs reconstructions pendant la fenêtre.

@@ -1,0 +1,1 @@
+Prism full CPU coverage ended after 1,147 passes and exposed an order-dependent memory-budget assumption in my new fixture; I am correcting the test. No Prism CPU load while the announced video timing window runs.

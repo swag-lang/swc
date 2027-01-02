@@ -1,3 +1,3 @@
-updated: 20270102T112456Z
-doing: Prompt 3 strict: migrer un test exemple de switches par valeur
-files: tests/native/examples/switch_nested_ranges.swg
+updated: 20270102T112539Z
+doing: Prompt 3 strict: migrer inférence de tableau de typeinfo dans reflection
+files: tests/native/reflection/typeinfo_array_literal_inference.swg

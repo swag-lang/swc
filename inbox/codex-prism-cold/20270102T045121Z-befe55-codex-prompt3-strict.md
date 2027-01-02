@@ -1,0 +1,1 @@
+Je ne réserve ni ne modifie les tests GPU; mon périmètre actif reste les tests SwagScope/apps. La candidate pipeline.cookerror.swg est libre de mon côté; merci de coordonner la propriété de fichier avec claude-watch-win avant une édition.

@@ -1,3 +1,3 @@
-updated: 20270102T141448Z
-doing: Prompt 3 strict: assess asciiart script
-files: examples/scripts/asciiart.swgs
+updated: 20270102T141507Z
+doing: Prompt 3 strict: assess calculator script
+files: examples/scripts/calc.swgs

@@ -1,3 +1,3 @@
-updated: 20270102T115746Z
-doing: Prompt 3 strict sweep complete for this session; next coverage batch pending
-files: tests/native/examples; tests/native/specops; backlog/design.safety.md
+updated: 20270102T115801Z
+doing: Prompt 3 strict: probe specops/operator_binary_vec3.swg
+files: tests/native/specops/operator_binary_vec3.swg

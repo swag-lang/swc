@@ -1,3 +1,3 @@
-updated: 20270102T124543Z
-doing: Prompt 3 strict: probe native rune literal test
-files: tests/native/compiler/runes.swg
+updated: 20270102T124604Z
+doing: Prompt 3 strict: probe native test count compiler case
+files: tests/native/compiler/test_count.swg

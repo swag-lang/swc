@@ -1,3 +1,3 @@
-updated: 20270102T103002Z
-doing: Prompt 3: scalar shifted extraction optimizer StrictSafety batch
-files: tests/native/optimizer/shifted_narrow_extract.swg
+updated: 20270102T103023Z
+doing: Prompt 3: scalar comparison arithmetic optimizer StrictSafety batch
+files: tests/native/optimizer/carry_comparison_sum.swg

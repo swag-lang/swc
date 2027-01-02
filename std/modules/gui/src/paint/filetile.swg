@@ -87,6 +87,7 @@ struct Options
 
         hoverOpacity:     f32 = 1     // Strength of the hovered background, from zero to one.
         selectionOpacity: f32 = 1     // Strength of the selection ring, from zero to one.
+        imageOpacity:     f32 = 1     // Strength of the texture, from zero to one; a custom preview applies its own.
     }
 }
 
@@ -190,7 +191,7 @@ func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *c
         let custom = options.previewPainter and options.previewPainter(host, painter, imageRect)
         if not custom and content.texture.isValid()
         {
-            paintImage(host, painter, imageRect, content.texture, options.fit)
+            paintImage(host, painter, imageRect, content.texture, options.fit, opacity: options.imageOpacity)
         }
         else if not custom and content.specimen.kind != .None
         {
@@ -424,13 +425,15 @@ private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, tex
     brush.uvRect = Math.Rectangle{sx + (tw - sw) * 0.5, sy + (th - sh) * 0.5, sw, sh}
     if fit == .Poster and tw > th
     {
-        brush.setOpacityF32(0.16)
+        brush.setOpacityF32(0.16 * opacity)
         painter.fillRoundRect(rect, radius, radius, brush)
         let zoom   = Math.min(rect.width / tw, rect.height / th)
         let width  = Math.round(tw * zoom)
         let height = Math.round(th * zoom)
         let frame  = Math.Rectangle{Math.round(rect.horzCenter() - width * 0.5), Math.round(rect.vertCenter() - height * 0.5), width, height}
-        painter.fillRoundRect(frame, radius, radius, Brush.createTexture(texture))
+        var picture = Brush.createTexture(texture)
+        picture.setOpacityF32(opacity)
+        painter.fillRoundRect(frame, radius, radius, picture)
     }
     else if fit == .Contain
     {

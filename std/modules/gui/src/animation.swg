@@ -1302,13 +1302,14 @@ impl Animator
     // Hides `target` the way a floating surface leaves: it is gone at once for the hand and the keyboard, and its picture fades out.
     //
     // The fade takes [[Gui.ThemeMetrics.motion_LeaveSeconds]], without travel. A hidden window
-    // that is not fading is left as it is.
-    mtd leave(target: *Wnd)->AnimationHandle
+    // that is not fading is left as it is. Set `keepActivities` to let the timers and the queued
+    // events of the window continue, like [[Gui.Wnd.hide]].
+    mtd leave(target: *Wnd, keepActivities = false)->AnimationHandle
         where ends .animations =>
-            .leave(target, Time.Duration.fromSeconds(target.themeMetrics().motion_LeaveSeconds), .Linear)
+            .leave(target, Time.Duration.fromSeconds(target.themeMetrics().motion_LeaveSeconds), .Linear, keepActivities)
 
     // Hides a floating surface with the supplied duration and easing, respecting reduced motion.
-    mtd leave(target: *Wnd, duration: Time.Duration, easing: AnimationEasing)->AnimationHandle
+    mtd leave(target: *Wnd, duration: Time.Duration, easing: AnimationEasing, keepActivities = false)->AnimationHandle
         where ends .animations
     {
         Swag.assert(target != null)
@@ -1317,7 +1318,7 @@ impl Animator
             return {}
         }
 
-        target.hide()
+        target.hide(keepActivities)
         target.setPaintWhenHidden(true)
 
         var options: AnimationOptions

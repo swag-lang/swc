@@ -251,7 +251,7 @@ impl ViewerWindow
         // while the file is checked, so a missing file can prompt without revealing it mid-open.
         if not offerForgetMissing
         {
-            .home.hide(keepActivities: true)
+            .leavePage(.home, .home.painted)
         }
 
         if .explorer
@@ -259,7 +259,7 @@ impl ViewerWindow
             .explorer.leave()
             if not .explorerTransition
             {
-                .explorer.setShown(false)
+                .explorer.setShown(false, animated: true)
             }
         }
 
@@ -495,7 +495,7 @@ impl ViewerWindow
 
             if not .thumbnailMode and (classified.isDirectory or archive)
             {
-                .home.hide(keepActivities: true)
+                .leavePage(.home, .home.painted)
                 if archive and .pendingRemember
                 {
                     .rememberRecent(classified.absoluteFileName)
@@ -584,7 +584,7 @@ impl ViewerWindow
             }
 
             .explorer.leave()
-            .explorer.setShown(false, rememberFolder: rememberExplorer and not forExplorer)
+            .explorer.setShown(false, rememberFolder: rememberExplorer and not forExplorer, animated: not forExplorer)
         }
 
         .pendingLocation = {}
@@ -645,11 +645,15 @@ impl ViewerWindow
         .home.setMessage(message == appStrings().ui_DropTitle ? "" : message)
         if .explorerActive or .home.retiring or not .cardFolder.isEmpty()
         {
-            .home.hide(keepActivities: true)
+            .leavePage(.home, .home.painted)
         }
         else
         {
-            .home.show()
+            if not .home.isLocallyVisible()
+            {
+                .enterPage(.home, back: true)
+            }
+
             .home.refresh()
         }
 
@@ -692,7 +696,7 @@ impl ViewerWindow
         {
             let explorer = unwrap .explorer
             .searchBox.setText(explorer.filter.text(), notify: false)
-            explorer.setShown(true)
+            explorer.setShown(true, animated: not forExplorer)
             if not explorer.requested.isEmpty()
             {
                 .workspace?.updateDocumentPath(me, explorer.sourceArchivePath(explorer.requested))
@@ -974,7 +978,7 @@ impl ViewerWindow
         {
             let explorer: maybe *Wnd = .explorer
             .clearFocusIn([explorer])
-            .explorer?.setShown(false)
+            .explorer?.setShown(false, animated: true)
             .explorerTransition = false
             .refreshExplorerCaption()
         }
@@ -993,7 +997,7 @@ impl ViewerWindow
             .currentCommands.dockStyle = .None
         }
 
-        .currentView.show()
+        .enterFile(.currentView, .choices[.activeChoiceIndex].key)
         if moveFocus and not .focusedWindow()
         {
             .viewerFocusTarget()?.setFocus()
@@ -1561,7 +1565,7 @@ impl ViewerWindow
     // A classified request can still be superseded while its viewer prepares its first frame.
     private mtd openClassifiedFile(classified: #move ViewerClassifiedFile)
     {
-        .home.hide(keepActivities: true)
+        .leavePage(.home, .home.painted)
         .openingRequest = .fileRequest
         .choices        = #move classified.choices
         .openingFile    = #move classified

@@ -118,6 +118,8 @@ struct ViewerWindow
     thumbnailMode:      bool
     explorerActive:     bool
     explorerTransition: bool     // Keep the folder visible until the file viewer can replace it.
+    pageLeft:           bool     // Whether a page faded out for the file being opened.
+    leavingPage:        maybe *const Wnd     // Last page that faded out. Compared only: it can be gone.
     explorer:           maybe *Explorer
     locationClosing:    bool
     locationView:       Viewer.LocationView
@@ -2567,9 +2569,12 @@ impl ViewerWindow
             .surface?.clearFocus()
         }
 
+        let back     = .currentView != null
+        let entering = not (.explorer?.isLocallyVisible() orelse false)
         if not .explorer
         {
             .explorer = Explorer.create(.documentPanel, me)
+            .explorer.hide(keepActivities: true)
             if tree
             {
                 .explorer.setTreeMode(true)
@@ -2592,10 +2597,15 @@ impl ViewerWindow
             .closeFile(forExplorer: true)
         }
 
-        .home.hide(keepActivities: true)
+        .leavePage(.home, .home.painted)
         .hideFolderCard()
         .searchBox.setText(.explorer.filter.text(), notify: false)
         .explorer.setShown(true)
+        if entering and (.pageLeft or back)
+        {
+            .enterPage(.explorer, back)
+        }
+
         if source.isEmpty() or (history and explorerHistoryShowsPlaces(history))
         {
             .explorer.requested = source

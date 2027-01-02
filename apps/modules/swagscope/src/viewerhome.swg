@@ -11,6 +11,7 @@ struct ViewerHomeRow
     glyph:        Icon        // Glyph of the file's kind, standing in for the picture until it arrives.
     texture:      Texture     // Preview of the file, rendered in the background; invalid until then.
     framing:      ThumbnailFraming
+    arrival:      f32 = -1     // Picture clock when the picture arrived on a page already shown.
     attempted:    bool     // Whether the source was checked for a preview.
     cacheChecked: bool     // Whether the preview was looked for in the local cache.
     posters:      bool     // Whether the settings, and the folder of the file, let it show a poster found online.
@@ -25,16 +26,16 @@ struct ViewerHomeRow
 
 impl ViewerHomeRow
 {
-    mtd cropPainter(shape: ThumbnailShape)->maybe (func||(*Wnd, *Painter, Math.Rectangle)->bool)
+    mtd cropPainter(shape: ThumbnailShape, opacity = 1_f32)->maybe (func||(*Wnd, *Painter, Math.Rectangle)->bool)
     {
         if not .texture.isValid() or .fit != .Cover
         {
             return null
         }
 
-        return func|row = me, shape|(host, painter, tile)->bool
+        return func|row = me, shape, opacity|(host, painter, tile)->bool
         {
-            row.framing.paint(host, painter, row.texture, tile, shape)
+            row.framing.paint(host, painter, row.texture, tile, shape, opacity: opacity)
             return true
         }
     }
@@ -495,6 +496,9 @@ struct ViewerHome
     hoveredAction:    u64 = Swag.U64.Max
     chosen:           u64 = Swag.U64.Max
     pointerIn:        bool
+    hoverOpacity:     f32 = 1     // Strength of the ground under the pointer.
+    pictureClock:     f32         // Drives the pictures that arrive on a page already shown.
+    pictureMotion:    AnimationHandle
     now:              u64     // Local ticks the times are written against; zero for the clock.
     preview:          ExplorerPreview
     previewExecutor:  Swag.Executor
@@ -672,8 +676,32 @@ impl ViewerHome
         .refreshButtons()
         .layoutChildren()
         .layoutRemoveButton()
+        discard .app().animator.fadeIn(me, Time.Duration.fromSeconds(.themeMetrics().motion_PageSeconds))
         .invalidate()
     }
+
+    // One clock drives all the pictures that arrive, so none restarts another.
+    private mtd startPictureArrival()->f32
+    {
+        if not .isVisible() or .app().isReducedMotion()
+        {
+            return -1
+        }
+
+        let start = .pictureClock
+        .app().animator.cancel(.pictureMotion)
+        .pictureMotion = .app().animator.animateF32(me, AnimationChannel.from("Scope.Home.Pictures"), start, start + 1, func(home, value) { home.pictureClock = value }, .quickMotion(.Linear))
+        return start
+    }
+
+    private mtd quickMotion(easing: AnimationEasing)->AnimationOptions =>
+        {duration: Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds), easing: easing}
+
+    private mtd pictureOpacity(row: *const ViewerHomeRow)->f32 =>
+        .app().animator.isActive(.pictureMotion) ? Math.saturate(.pictureClock - row.arrival) : 1
+
+    // The ground of a row under the pointer, as it comes in.
+    private mtd hotColor()->Color => Color.lerp(.themeColors().wnd_Bk, .themeColors().raised, .hoverOpacity)
 
     // Takes the last files read and the folders explored from the window's history again, keeping
     // the pictures of the files still shown.
@@ -763,6 +791,7 @@ impl ViewerHome
             {
                 row.texture      = old.texture
                 row.framing      = old.framing
+                row.arrival      = old.arrival
                 row.attempted    = old.attempted and old.posters == row.posters
                 row.cacheChecked = old.cacheChecked
                 old.texture      = {}
@@ -1881,7 +1910,9 @@ impl ViewerHome
         content.icon    = row.glyph
         var options: FileTile.Options
         options.fit            = row.fit
-        options.previewPainter = row.cropPainter(row.upright ? .Poster : .HomeHero)
+        options.previewPainter = row.cropPainter(row.upright ? .Poster : .HomeHero, .pictureOpacity(row))
+        options.imageOpacity   = .pictureOpacity(row)
+        options.hoverOpacity   = .hoverOpacity
         options.hovered        = .hovered == 0
         options.selected       = .rowTargets[0].hasFocus() or (.chosen == 0 and .hasFocus())
         options.focused        = .rowTargets[0].showsFocusRing()
@@ -1940,7 +1971,9 @@ impl ViewerHome
         content.detail  = detail
         var options: FileTile.Options
         options.fit            = row.fit
-        options.previewPainter = row.cropPainter(row.upright ? .Poster : .Grid)
+        options.previewPainter = row.cropPainter(row.upright ? .Poster : .Grid, .pictureOpacity(row))
+        options.imageOpacity   = .pictureOpacity(row)
+        options.hoverOpacity   = index == .hovered ? .hoverOpacity : 1
         options.hovered        = index == .hovered or index == .nameRow
         options.selected       = .rowTargets[index].hasFocus() or (index == .chosen and .hasFocus())
         options.focused        = .rowTargets[index].showsFocusRing()
@@ -1978,7 +2011,7 @@ impl ViewerHome
             let selected = .explorer and .placeTargets[i].hasFocus()
             if hot or selected
             {
-                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, selected ? colors.selection : colors.raised)
+                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, selected ? colors.selection : .hotColor())
             }
 
             let ink    = not item.available ? colors.faintText : hot or selected ? colors.text : colors.softText
@@ -2092,7 +2125,7 @@ impl ViewerHome
             let hot  = i == .hoveredAction
             if hot
             {
-                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, colors.raised)
+                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, .hotColor())
             }
 
             var glyph = .theme().icon(glyphs[i], PlaceGlyph)
@@ -2235,9 +2268,15 @@ impl IWnd for ViewerHome
                 let uploaded = .app().renderer.addImage(.preview.image)
                 if uploaded.isValid()
                 {
+                    // A picture that takes the place of another one does not fade: the row would blink.
+                    row.arrival = -1
                     if row.texture.isValid()
                     {
                         .app().renderer.removeTexture(ref row.texture)
+                    }
+                    else if .painted and not .holding
+                    {
+                        row.arrival = .startPictureArrival()
                     }
 
                     row.texture = uploaded
@@ -2349,6 +2388,12 @@ impl IWnd for ViewerHome
                not .pointerIn
             {
                 let placeChanged = place != .hoveredPlace
+                let changed      = placeChanged or picture != .hovered or action != .hoveredAction
+                if changed and (picture < .rows.count or place < .places.count or action < 2)
+                {
+                    discard .app().animator.animateF32(me, AnimationChannel.from("Scope.Home.Hover"), 0, 1, func(home, value) { home.hoverOpacity = value }, .quickMotion(.EaseOut))
+                }
+
                 let hadTip       = not .toolTip.isEmpty()
                 .hovered       = picture
                 .hoveredPlace  = place

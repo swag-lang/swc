@@ -1342,8 +1342,9 @@ impl Explorer
         }
     }
 
-    // Shows or hides the listing.
-    mtd setShown(visible: bool, rememberFolder = true)
+    // Shows or hides the listing. With `animated`, it arrives like a page the reader comes back
+    // to, or fades out.
+    mtd setShown(visible: bool, rememberFolder = true, animated = false)
     {
         if not visible
         {
@@ -1359,13 +1360,20 @@ impl Explorer
 
         // A hidden Explorer keeps its queued events: the end of a listing or a preview it still
         // waits for must reach it, or the load would read as running once the page shows again.
-        if visible
+        if not visible
         {
-            .show()
+            .window.leavePage(me, animated)
         }
-        else
+        else if not .isLocallyVisible()
         {
-            .hide(keepActivities: true)
+            if animated
+            {
+                .window.enterPage(me, back: true)
+            }
+            else
+            {
+                .window.showPageStill(me)
+            }
         }
 
         .updateFolderSpinner(Time.monotonicMicroseconds())

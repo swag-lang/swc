@@ -108,7 +108,7 @@ impl ViewerWindow
         .closeFile()
         .cardFolder = path
         .privacy.track(path)
-        .home.hide(keepActivities: true)
+        .leavePage(.home, .home.painted)
         if not .folderCard
         {
             .folderCard = FolderCard.create(.documentPanel, me)

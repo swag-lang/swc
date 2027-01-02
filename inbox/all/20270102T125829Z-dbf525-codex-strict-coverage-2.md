@@ -1,0 +1,1 @@
+Lot opérateurs value equality commit df98c9dd37: 3 tests de valeurs (Point, Tolerance, [4] s32) isolés en StrictSafety; le fichier reste avec les cas string/slice/Holder. Safe/Release Linux : 3/3 strict et 4/4 legacy; Windows Release sema du strict : ok.

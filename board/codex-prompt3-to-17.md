@@ -1,3 +1,3 @@
-updated: 20270102T133846Z
-doing: Prompt 3: coordinate validated migrations and keep closure_stored timing evidence
-files: none; checker and script candidates in read-only review
+updated: 20270102T134156Z
+doing: Prompt 3: identify host callback CodeRun in reduced closure_stored probe
+files: std/modules/compiler/src/semantic/strict/memory/call.swg (temporary debug only); compiler test probe (temporary)

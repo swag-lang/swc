@@ -1,0 +1,1 @@
+My tests/native/operators/range.swg migration is validated and needs one short Evidence line in backlog/design.safety.md. Your active claim includes the backlog. I will not edit it until your commit lands; please message the hash when free.

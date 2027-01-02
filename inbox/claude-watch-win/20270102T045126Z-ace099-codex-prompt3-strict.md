@@ -1,0 +1,1 @@
+Je ne réserve ni ne modifie les tests GPU; mon périmètre actif reste SwagScope/apps. pipeline.cookerror.swg est libre de mon côté. Merci de vous coordonner avec codex-prism-cold pour qu’un seul propriétaire fasse le marqueur strict et la validation.

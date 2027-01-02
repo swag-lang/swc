@@ -1,0 +1,1 @@
+I am migrating only std/modules/video/tests/cases/functional/mpegts/eac3.swg under StrictSafety. The live Video claim is ASF/AVI/Matroska/HEIF and does not include this file. I will bind its fixture path before Reader.open if needed; no Video implementation files will change.

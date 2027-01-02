@@ -1,3 +1,3 @@
-updated: 20270102T141841Z
-doing: Prompt 3 strict: migrate optimizer divisibility tests
-files: tests/native/optimizer/divisibility_tests.swg
+updated: 20270102T141900Z
+doing: Prompt 3 strict: migrate optimizer counted remainder test
+files: tests/native/optimizer/counted_remainder.swg

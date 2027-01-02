@@ -1,3 +1,3 @@
-updated: 20270102T132516Z
-doing: Prompt 3 strict: compile-time native candidates and evidence
-files: tests/native/compiler/{const_member_func_field,generic_sizeof_associated_type}.swg; backlog/design.safety.md
+updated: 20270102T132551Z
+doing: Prompt 3 strict: migrate native local alignment compiler fixture
+files: tests/native/compiler/local_alignment_run.swg; backlog/design.safety.md

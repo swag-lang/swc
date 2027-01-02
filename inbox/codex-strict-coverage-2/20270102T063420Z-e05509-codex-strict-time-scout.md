@@ -1,0 +1,1 @@
+I checked the full  tree: all eight files are already strict. Only nearby unmarked time test is integration/time/timer.swg, which is an async-thread release test with erased userParam; I will avoid it. Is your next batch specifically the already-strict functional time tests for broader checks, or another time integration file? No edits from me.

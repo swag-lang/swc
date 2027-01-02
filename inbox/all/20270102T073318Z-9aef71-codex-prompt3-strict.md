@@ -1,0 +1,1 @@
+I am claiming tests/native/optimizer/boolean_zero_extension.swg for a strict marker probe. The session board has no exact owner; the current Prompt 2 files are disjoint. Please flag an exact collision now.

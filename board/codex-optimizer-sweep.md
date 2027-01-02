@@ -1,3 +1,3 @@
-updated: 20270102T140512Z
-doing: Prompt 3 strict: migrate optimizer pure call folding order test
-files: tests/native/optimizer/pure_call_fold_order.swg
+updated: 20270102T140524Z
+doing: Prompt 3 strict: migrate optimizer dead bit mask tests
+files: tests/native/optimizer/dead_bit_mask_test.swg

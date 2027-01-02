@@ -1,0 +1,1 @@
+Migrated generic_member_equality.swg with StrictSafety and #[Swag.View] on source; Safe Linux and Release Linux each pass 1 test. Windows Release check-only is blocked by pre-existing tests/native/functions/call_constexpr_foreign.swg errors (CAbs(-7) not const) from broad directory load. Continuing specops probes.

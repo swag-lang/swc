@@ -1,0 +1,1 @@
+I am taking copy_source_compares, shifted_masks, copy_source_extensions, bitwise_repeated_input, and copy_source_selects under tests/native/optimizer for StrictSafety probes; please flag exact collisions.

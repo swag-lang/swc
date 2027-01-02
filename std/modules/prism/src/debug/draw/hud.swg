@@ -202,7 +202,7 @@ The line that changed last in a group takes the full ink, the others the soft on
 shows its category on the left and its text aligned to the right.
 
 The log also holds groups: work that lasts, under a title, one row of [[Prism.DebugDraw.HudProgress]]
-per kind of work. A row reads the units left of the total known so far, and those that wait. Groups stay at the bottom of the log until they close, and a closing group
+per kind of work. A row reads the units left over the total known so far, in the color of a warning while some wait. Groups stay at the bottom of the log until they close, and a closing group
 leaves a summary message in its place.
 
 - [[Prism.DebugDraw.Hud.openGroup]] opens a group, [[Prism.DebugDraw.Hud.setProgress]] updates
@@ -493,6 +493,18 @@ impl Hud
         {
             .warnings.removeAtOrdered(index)
         }
+    }
+
+    // Returns whether the warning `key` is set, even when it is closed.
+    internal mtd hasWarning(key: string)->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        for warning in .warnings where warning.key == key
+        {
+            return true
+        }
+
+        return false
     }
 
     // Closes the warning `key`: it stays out of sight, whatever sets it again, until

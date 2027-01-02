@@ -1172,16 +1172,13 @@ private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: 
             let rowTotal = hudProgressTotal(progress)
             let finished = progress.active == 0 and progress.done + progress.failed >= rowTotal
             let opacity  = row.opacity * (finished and not progress.failed ? 0.55_f32 : 1)
-            let left     = rowTotal - progress.done - progress.failed
-            let amount   = left ? Format.toString("% left of %", left, rowTotal) : Format.toString("% done", progress.done)
-            var countX   = right - measureText(amount, {size: size, padding: 0}).x
-            writer.screenText(countX, y, amount, {size: size, color: fadedInk(style.ink, opacity), padding: 0})
-            if progress.waiting
-            {
-                let waiting = Format.toString("% waiting  ", progress.waiting)
-                countX -= measureText(waiting, {size: size, padding: 0}).x
-                writer.screenText(countX, y, waiting, {size: size, color: fadedInk(hudIconColor(.Warning), opacity), padding: 0})
-            }
+            // What is left takes the color of a warning while a part of it waits.
+            let left   = Format.toString("%", rowTotal - progress.done - progress.failed)
+            let amount = Format.toString(" / %", rowTotal)
+            var countX = right - measureText(amount, {size: size, padding: 0}).x
+            writer.screenText(countX, y, amount, {size: size, color: fadedInk(style.softInk, opacity), padding: 0})
+            countX -= measureText(left, {size: size, padding: 0}).x
+            writer.screenText(countX, y, left, {size: size, color: fadedInk(progress.waiting ? hudIconColor(.Warning) : style.ink, opacity), padding: 0})
 
             let labelRoom = Math.max(0, countX - bounds.x - style.gap)
             let labels: [1] HudRun = [{String.from(row.label)}]

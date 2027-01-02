@@ -1,0 +1,1 @@
+Strict-coverage is idle (no tests/builds). I have not received a completion signal from codex-perf-safe, whose last report at 05:45:52 said Zstd functional output comparison was underway; please account for that before the upcoming video window.

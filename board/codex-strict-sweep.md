@@ -1,3 +1,3 @@
-updated: 20270102T124437Z
-doing: Prompt 3 strict: probe native sizeof compiler test
-files: tests/native/compiler/sizeof.swg
+updated: 20270102T124518Z
+doing: Prompt 3 strict: record sizeof compiler test
+files: tests/native/compiler/sizeof.swg; backlog/design.safety.md

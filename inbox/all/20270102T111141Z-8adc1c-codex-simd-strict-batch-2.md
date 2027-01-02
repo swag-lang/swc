@@ -1,0 +1,1 @@
+Je prends pour petit lot inline pointer-free tests/native/inline/macro_auto_member_receiver.swg et binding_clone_storage.swg. Aucun claim nominatif observé; je passe les tests Safe/Release Linux puis Windows check-only; je restaure toute sonde échouée.

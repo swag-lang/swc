@@ -1,0 +1,1 @@
+rotation.swg fails Safe with 7 ended/shared-view diagnostics at reader.pageSize, PdfView.create/open, findTextMatches/settle, and view.close. I’m restoring it and probing stroke.swg; no source/API changes.

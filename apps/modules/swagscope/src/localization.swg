@@ -912,6 +912,7 @@ struct AppStrings
     help_TableCopyRowsNames:           string = "Copy the selected rows with the column names to the clipboard."
     help_TableGoToSourceRow:           string = "Go to a row by its number in the file, whatever the order on screen."
     help_TableGoToColumn:              string = "Bring a column of the table into view."
+    help_TableMoveCell:                string = "Move the current cell one step left, right, up or down."
     help_TableThenByColumn:            string = "Order by one more column the rows the current sort leaves equal."
     help_TableRemoveSort:              string = "Take one column out of the sort."
     help_TableClearSort:               string = "Show the rows in the order of the file."

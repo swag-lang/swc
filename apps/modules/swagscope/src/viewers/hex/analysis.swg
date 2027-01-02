@@ -532,6 +532,14 @@ func analyzeRange(fileName: string, range: AnalysisRange, processed: maybe *u64 
         return result
     }
 
+    var opened: File.Version
+    var versioned = false
+    catch
+    {
+        opened    = try File.version(fileName)
+        versioned = true
+    }
+
     var ascii:          StringScanner
     var little:         [2] StringScanner
     var big:            [2] StringScanner
@@ -673,6 +681,18 @@ func analyzeRange(fileName: string, range: AnalysisRange, processed: maybe *u64 
 
     result.finishScan(ref ascii, ref little, ref big)
     result.finishEntropyBlock(ref blockHistogram, ref blockScanned)
+    if versioned and not result.cancelled
+    {
+        catch
+        {
+            // Readings that mix two revisions describe no file.
+            if revisionLost(opened, try File.version(fileName))
+            {
+                return {range: range, algorithms: algorithms, failureReason: String.from(texts().err_AnalysisChanged)}
+            }
+        }
+    }
+
     if result.scanned == range.length and not result.cancelled and result.failureReason.isEmpty()
     {
         result.hasDigests = true

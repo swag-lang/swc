@@ -345,7 +345,8 @@ impl GridView
         if .windowLoad.started or
            .doc.readFailed or
            not .doc.windowStream.isOpen() or
-           not .doc.fileSize
+           not .doc.fileSize or
+           not .doc.verify()
         {
             return
         }
@@ -1343,6 +1344,11 @@ impl IWnd for GridView
 
         var content: WindowContent
         let failure = .windowLoad.finish(ref content)
+        if not .doc.verify()
+        {
+            return
+        }
+
         if not failure.isEmpty()
         {
             .doc.failRead(failure)
@@ -1562,6 +1568,12 @@ impl IWnd for GridView
 
         if .doc.readFailed
         {
+            return
+        }
+
+        if .doc.changed
+        {
+            painter.drawString(originX + ViewInset, client.y + TopAir, texts().ui_FileChanged, font, colors.label_TextLight)
             return
         }
 

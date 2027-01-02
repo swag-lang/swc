@@ -1303,7 +1303,7 @@ private impl Zip
             .compressedSize   = record.compressedSize
             .uncompressedSize = record.uncompressedSize
             .localOffset      = record.localOffset
-            .modified         = Compress.Zip.dosDateTime(record.dosTime, record.dosDate)
+            .modified         = record.utcModified.year ? record.utcModified.toLocal() : Compress.Zip.dosDateTime(record.dosTime, record.dosDate)
             .framing          = {record.directoryOffset, record.nameDigest, record.sizes64}
         }
 

@@ -897,6 +897,7 @@ help_TableCopyRows  Copier les lignes sélectionnées dans le presse-papiers.
 help_TableCopyRowsNames  Copier les lignes sélectionnées avec les noms de colonnes dans le presse-papiers.
 help_TableGoToSourceRow  Aller à une ligne par son numéro dans le fichier, quel que soit l’ordre affiché.
 help_TableGoToColumn  Amener une colonne du tableau à l’écran.
+help_TableMoveCell  Déplacer la cellule courante d’un pas à gauche, à droite, en haut ou en bas.
 help_TableThenByColumn  Départager par une autre colonne les lignes que le tri laisse égales.
 help_TableRemoveSort  Retirer une colonne du tri.
 help_TableClearSort  Afficher les lignes dans l’ordre du fichier.

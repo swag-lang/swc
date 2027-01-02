@@ -136,6 +136,7 @@ func commandHelp(id: string)->string
     case "scope.table.copyRowsNames":               return appStrings().help_TableCopyRowsNames
     case "scope.table.goToSourceRow":               return appStrings().help_TableGoToSourceRow
     case "scope.table.goToColumn":                  return appStrings().help_TableGoToColumn
+    case "scope.table.moveCell":                    return appStrings().help_TableMoveCell
     case "scope.table.thenByColumn":                return appStrings().help_TableThenByColumn
     case "scope.table.removeSort":                  return appStrings().help_TableRemoveSort
     case "scope.table.clearSort":                   return appStrings().help_TableClearSort

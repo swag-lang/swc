@@ -984,3 +984,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   arguments has a chosen entry, and the same call through `runMcpCommand` applies the setting.
 - Next: find whether the Lens or the test is wrong, from how `Gui.Lens.ArgumentResolution` reads the line.
 - Done when: the test passes.
+
+### app.scope.model.056 — Keep the Vulkan tests of the viewer independent of the load of the machine
+
+- Tags: #test #flaky
+- Evidence: on Linux with lavapipe and other builds running on four cores, 2027-01-02, two tests of
+  `viewers/model/viewer.swg` each failed once: the reading line was not yet visible right after the model opened,
+  and "the avocado to show its textured materials" passed its 60 seconds. Both passed in the other runs.
+- Next: wait for the reading line and measure how long the avocado needs on a loaded machine.
+- Done when: the file passes repeatedly with the four cores busy.

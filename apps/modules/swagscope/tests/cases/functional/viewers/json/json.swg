@@ -29,13 +29,13 @@ using Core, Gui, Viewers
     Swag.require(tree.failure.kind == .None and tree.rows.count == 7)
     Swag.require(tree.document.bom == 3 and tree.list.lineCount() == 3)
 
-    let support = tree.rows[2]
-    tree.list.expand(tree.rows[1])
+    let support = unwrap tree.rows[2]
+    tree.list.expand(unwrap tree.rows[1])
     tree.list.expand(support)
     Swag.require(support.expanded and tree.list.lineCount() == 7)
     tree.list.collapse(support)
     Swag.require(not support.expanded and tree.list.lineCount() == 4)
-    Swag.require(tree.list.lineAt(3) == tree.rows[6])
+    Swag.require(tree.list.lineAt(3) == unwrap tree.rows[6])
 
     window.sendCommandEvent("scope.json.goToNode", ["index:", "3"])
     Swag.require(tree.list.selectedLine() == support)
@@ -53,6 +53,61 @@ using Core, Gui, Viewers
     Swag.require(window.lens.chosenEntry()!.bindId == "scope.json.copyPointer")
     window.lens.runChosen()
     Swag.require(Clipboard.getString() == "/a~1b~0/support")
+}
+
+// The tree filter keeps the containers above a match, and a pointer reveals a row or says why
+// it cannot.
+#test
+{
+    const Source = "{\"items\": [{\"name\": \"alpha\"}, {\"name\": \"beta\"}], \"a\": 1, \"a\": 2, \"x/y\": true}"
+    let path = Testing.tempFilePath("scope-json-filter-", ".json")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllText(path, Source)
+
+    var host: Testing.HeadlessHost
+    host.setup(920, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.queueFile(path, remember: false)
+    completeQueuedViewerFile(ref host, window)
+    let code   = assume cast(*Code.Panel, window.instances[window.activeChoiceIndex].view)
+    let tree   = unwrap code.jsonStructure
+    let opened = window.runCommand(ViewerCommands.Outline)
+    Swag.require(opened)
+    tree.load.task.wait()
+    host.pump()
+    Swag.require(tree.failure.kind == .None and tree.search.isLocallyVisible())
+
+    window.sendCommandEvent("scope.json.filterTree", ["text:", "BETA"])
+    host.pump()
+    Swag.require(tree.search.text() == "BETA" and tree.list.lineCount() == 4)
+    Swag.require(tree.list.lineAt(3) == unwrap tree.rows[5])
+
+    window.sendCommandEvent("scope.json.filterTree", ["text:", "nothing"])
+    host.pump()
+    Swag.require(tree.list.lineCount() == 0 and tree.status.text() == JsonTree.texts().ui_NoMatch)
+
+    // Revealing a row the filter hides clears the filter.
+    window.sendCommandEvent("scope.json.revealPointer", ["pointer:", "/items/0/name"])
+    host.pump()
+    Swag.require(tree.search.text().count == 0 and tree.selected == 3)
+    Swag.require(tree.list.selectedLine() == unwrap tree.rows[3] and code.editor.selectedText() == "\"name\"")
+
+    window.sendCommandEvent("scope.json.revealPointer", ["pointer:", "/x~1y"])
+    host.pump()
+    Swag.require(tree.selected == 8 and not tree.status.isLocallyVisible())
+
+    window.sendCommandEvent("scope.json.revealPointer", ["pointer:", "/a"])
+    host.pump()
+    Swag.require(tree.selected == 6 and Utf8.contains(tree.status.text(), "2"))
+
+    window.sendCommandEvent("scope.json.revealPointer", ["pointer:", "/items/9"])
+    host.pump()
+    Swag.require(tree.selected == 6 and tree.status.text() == JsonTree.texts().ui_PointerMissing)
+
+    window.sendCommandEvent("scope.json.revealPointer", ["pointer:", "items"])
+    host.pump()
+    Swag.require(tree.status.text() == JsonTree.texts().ui_PointerInvalid)
 }
 
 // A malformed JSON outline leaves the source visible and its Code viewer active.

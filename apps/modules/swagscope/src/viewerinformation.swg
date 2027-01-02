@@ -905,7 +905,7 @@ impl ViewerInformation
 
         if not entry.modified.isEmpty()
         {
-            sheet.addReading(strings.explore_Modified, safeMediaText(entry.modified), copyValue: ViewerFileFacts.timeText(facts.modified))
+            sheet.addReading(strings.explore_Modified, safeMediaText(entry.modified), copyValue: ViewerFileFacts.timeText(.isArchive ? entry.when : facts.modified))
         }
 
         if facts.available and facts.created.isValid()

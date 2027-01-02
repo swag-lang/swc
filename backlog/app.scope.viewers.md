@@ -284,7 +284,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
   whatever the size of the file. First-visible-preview latency, cancellation, damaged-file fallback
   and both themes have focused coverage, and a multipage preview releases stale requests when the
   selected file changes.
-- Related: app.scope.archive.015, app.scope.viewers.009
+- Related: app.scope.viewers.009
 
 ### app.scope.viewers.017 — Bound regular-expression search in viewer-owned content
 

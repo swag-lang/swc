@@ -76,7 +76,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     // Presentation shows single pages and gives the arrangement back.
     window.sendCommandEvent("scope.pdf.rotateCounterClockwise")
     Swag.require(window.togglePdfPresentation(view) and pdf.pageLayout == .Single and pdf.rotation == 1)
-    Swag.require(window.endPdfPresentation() and pdf.pageLayout == .ContinuousFacing)
+    Swag.require(window.endPresentation() and pdf.pageLayout == .ContinuousFacing)
 
     workspace.newTab()
     workspace.selectScene(0)

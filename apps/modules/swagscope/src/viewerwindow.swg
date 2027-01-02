@@ -27,12 +27,14 @@ internal struct ViewerTextBookmarkFile
 }
 
 // Borrows the presenting view until the window exits presentation or retires the view.
-struct PdfPresentation
+struct ViewerPresentation
 {
-    view:          maybe *Viewers.PdfDocument.Panel
-    layout:        PdfPageLayout
-    reading:       PdfReadingPosition
+    view:          maybe *Wnd     // A PDF panel or a slide panel.
     wasFullScreen: bool
+    layout:        PdfPageLayout      // The reading of a PDF to restore.
+    reading:       PdfReadingPosition
+    textMode:      bool     // The reading of a slide deck to restore.
+    notesMode:     bool
 }
 
 // Returns the application window that hosts `view`.
@@ -298,7 +300,7 @@ struct ViewerWindow
     fullScreenWasMaximized:    bool
     fullScreenRestorePosition: Math.Rectangle
     fullScreenRestoreFlags:    SurfaceFlags
-    pdfPresentation:           PdfPresentation
+    presentation:              ViewerPresentation
 
     // Playback and full-screen overlays follow pointer activity. Document controls
     // stay in their own row, and Find takes a row above the document.
@@ -828,7 +830,7 @@ impl IWnd for ViewerWindow
         .showPointer()
         if .fullScreen and .isWorkspacePrimary()
         {
-            .pdfPresentation = {}
+            .presentation = {}
             .setFullScreen(false)
         }
 
@@ -1833,7 +1835,7 @@ impl ViewerWindow
         }
     }
 
-    mtd canPresentPdf(view: *Wnd)->bool
+    mtd canPresent(view: *Wnd)->bool
     {
         if .currentView != view
         {
@@ -1851,28 +1853,28 @@ impl ViewerWindow
                (not scene or scene.maximized or (scene.views.count == 1 and not workspace.isTiled()))
     }
 
-    mtd presentsPdf(view: *Wnd)->bool
+    mtd presents(view: *Wnd)->bool
     {
         let root = .workspace?.primary orelse me
-        return root.pdfPresentation.view == view
+        return root.presentation.view == view
     }
 
     mtd togglePdfPresentation(view: *Viewers.PdfDocument.Panel)->bool
     {
         let root = .workspace?.primary orelse me
-        if root.pdfPresentation.view == view
+        if root.presentation.view == view
         {
-            return root.endPdfPresentation()
+            return root.endPresentation()
         }
 
-        if root.pdfPresentation.view or not .canPresentPdf(view) or not view.pdfView.pageCount()
+        if root.presentation.view or not .canPresent(view) or not view.pdfView.pageCount()
         {
             return false
         }
 
         let pdf  = view.pdfView
         let page = pdf.pageIndex
-        root.pdfPresentation = {view, layout: pdf.pageLayout, reading: pdf.readingPosition(), wasFullScreen: root.fullScreen}
+        root.presentation = {view, wasFullScreen: root.fullScreen, layout: pdf.pageLayout, reading: pdf.readingPosition()}
         root.setFullScreen(true)
         pdf.setPageLayout(.Single)
         pdf.zoomToFit()
@@ -1881,11 +1883,31 @@ impl ViewerWindow
         return true
     }
 
-    // Leaves the PDF's presentation, including when the window was already full-screen.
-    mtd endPdfPresentation()->bool
+    // Shows the slides of a deck full screen, from the slide being read, or leaves that show.
+    mtd toggleSlideShow(view: *Viewers.Pptx.Panel)->bool
+    {
+        let root = .workspace?.primary orelse me
+        if root.presentation.view == view
+        {
+            return root.endPresentation()
+        }
+
+        if root.presentation.view or not .canPresent(view) or not view.canStartSlideShow()
+        {
+            return false
+        }
+
+        root.presentation = {view, wasFullScreen: root.fullScreen, textMode: view.textMode, notesMode: view.notesMode}
+        root.setFullScreen(true)
+        view.beginSlideShow()
+        return true
+    }
+
+    // Leaves a presentation, including when the window was already full-screen.
+    mtd endPresentation()->bool
     {
         let root  = .workspace?.primary orelse me
-        let saved = root.pdfPresentation
+        let saved = root.presentation
         if not saved.view
         {
             return false
@@ -1893,8 +1915,8 @@ impl ViewerWindow
 
         if saved.wasFullScreen
         {
-            root.pdfPresentation = {}
-            restorePdfPresentation(saved)
+            root.presentation = {}
+            restorePresentation(saved)
         }
         else
         {
@@ -1905,28 +1927,38 @@ impl ViewerWindow
     }
 
     // Drops the borrowed pointer before a closing view starts to release its resources.
-    mtd retirePdfPresentation(view: *Wnd)
+    mtd retirePresentation(view: *Wnd)
     {
         let root = .workspace?.primary orelse me
-        if root.pdfPresentation.view != view
+        if root.presentation.view != view
         {
             return
         }
 
-        let wasFullScreen = root.pdfPresentation.wasFullScreen
-        root.pdfPresentation = {}
+        let wasFullScreen = root.presentation.wasFullScreen
+        root.presentation = {}
         if not wasFullScreen and not root.isPendingDestroy
         {
             root.setFullScreen(false)
         }
     }
 
-    private func restorePdfPresentation(saved: PdfPresentation)
+    private func restorePresentation(saved: ViewerPresentation)
     {
-        if let view = saved.view
+        let view = saved.view
+        if not view
         {
-            view.pdfView.setPageLayout(saved.layout)
-            discard view.pdfView.restoreReadingPosition(saved.reading)
+            return
+        }
+
+        if view is Viewers.PdfDocument.Panel as pdf
+        {
+            pdf.pdfView.setPageLayout(saved.layout)
+            discard pdf.pdfView.restoreReadingPosition(saved.reading)
+        }
+        else if view is Viewers.Pptx.Panel as slides
+        {
+            slides.endSlideShow(saved.textMode, saved.notesMode)
         }
     }
 
@@ -1946,10 +1978,10 @@ impl ViewerWindow
             return
         }
 
-        let stoppedPdf = enabled ? PdfPresentation{} : .pdfPresentation
+        let stopped = enabled ? ViewerPresentation{} : .presentation
         if not enabled
         {
-            .pdfPresentation = {}
+            .presentation = {}
         }
 
         let surface = unwrap .surface
@@ -2005,7 +2037,7 @@ impl ViewerWindow
             .layoutFloatingParts()
         }
 
-        restorePdfPresentation(stoppedPdf)
+        restorePresentation(stopped)
     }
 
     // Updates a document's chrome for the presentation of its shared window.

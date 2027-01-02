@@ -322,6 +322,7 @@ func commandHelp(id: string)->string
     case "scope.pdf.rotateClockwise":               return appStrings().help_PdfRotateClockwise
     case "scope.pdf.rotateCounterClockwise":        return appStrings().help_PdfRotateCounterClockwise
     case "scope.pdf.presentation":                  return appStrings().help_PdfPresentation
+    case "scope.pptx.presentation":                 return appStrings().help_SlideShow
     case "scope.pdf.zoomMenu":                      return appStrings().help_PdfZoomMenu
     case "scope.pdf.copyText":                      return appStrings().help_PdfCopyText
     case "scope.pdf.selectPage":                    return appStrings().help_PdfSelectPage

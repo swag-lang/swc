@@ -54,16 +54,6 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   in slide and reading views and unsupported effects are named.
 - Related: app.scope.pptx.002
 
-### app.scope.pptx.006 — Add a full-screen reading mode
-
-- Tags: #feature #ui #office
-- Evidence: the shared shell has full screen. The presentation panel has title/gallery navigation,
-  page jumps and a notes mode, but no slide-show mode: `PdfPresentation` in `viewerwindow.swg` shows
-  pages full screen one at a time for the PDF viewer only. Hidden slides are already left out of
-  the visible slides.
-- Next: extend that presentation mode to slides as a full-screen read-only mode with keyboard navigation, Escape to return, and the current notes/navigation behavior preserved.
-- Done when: a reader can start at the selected slide, advance and go back through the deck in full screen, and exit without losing the selected slide.
-
 ### app.scope.pptx.008 — Draw the remaining metafile records of slides
 
 - Tags: #feature #conformance #rendering #image #office
@@ -73,7 +63,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   `pptx/chap2-data.pptx` stays omitted, because its records fall outside its frame.
 - Next: follow std.pixel.image.098.
 - Done when: that entry is closed.
-- Related: app.scope.pptx.002, app.scope.pptx.006, std.pixel.image.098
+- Related: app.scope.pptx.002, std.pixel.image.098
 
 ### app.scope.pptx.009 — Handle legacy PPTX table merges and additional style families
 
@@ -138,7 +128,6 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   reading choice and resolve supported internal links against the source order.
 - Done when: default playback follows authored visible order, the reader can inspect hidden
   slides and sections on request, and links, page addresses and the reading position stay stable.
-- Related: app.scope.pptx.006
 
 ### app.scope.pptx.012 — Search picture descriptions and drawn ODP chart labels
 

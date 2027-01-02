@@ -2447,13 +2447,13 @@ impl ViewerWindow
                 let chosen = .selectExplorerFolder(Path.directoryName(.currentFile) orelse "")
                 if not chosen.isEmpty()
                 {
-                    discard .endPdfPresentation()
+                    discard .endPresentation()
                     .openExplorer(chosen)
                 }
             }
 
         case ViewerCommands.Places:
-            discard .endPdfPresentation()
+            discard .endPresentation()
             if .isExploring()
             {
                 .explorer!.showPlaces()
@@ -2466,12 +2466,12 @@ impl ViewerWindow
         case ViewerCommands.ReturnToExplorer:
             if not .returnFromLocationViewer()
             {
-                discard .endPdfPresentation()
+                discard .endPresentation()
                 .closeFile()
             }
 
         case ViewerCommands.Close:
-            discard .endPdfPresentation()
+            discard .endPresentation()
             if .workspace and .workspace.scene()
             {
                 .workspace.closeDocument(.workspace.activeDocument())
@@ -2495,7 +2495,7 @@ impl ViewerWindow
             {
                 .hideSearch()
             }
-            else if .endPdfPresentation()
+            else if .endPresentation()
             {
                 return true
             }
@@ -2693,7 +2693,7 @@ impl ViewerWindow
             .setSearchOption(id)
 
         case ViewerCommands.FullScreen:
-            if not .endPdfPresentation()
+            if not .endPresentation()
             {
                 .setFullScreen(not .fullScreen)
             }

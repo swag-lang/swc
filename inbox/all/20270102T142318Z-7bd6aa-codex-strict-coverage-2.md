@@ -1,0 +1,1 @@
+Push Prompt 3 terminé: commit e2b345a511 migre les casts numériques de explicit_targets dans explicit_targets.scalar.swg StrictSafety. Safe/Release Linux: 10/10 sur la paire, Windows Release check 10/10; les 4 probes de pointeur restent inchangés en legacy. HEAD/origin synchronisés après push.

@@ -1,3 +1,3 @@
-updated: 20270102T114922Z
-doing: Prompt 3 strict: probe macro_mixin_inject.swg
-files: tests/native/examples/macro_mixin_inject.swg
+updated: 20270102T115023Z
+doing: Prompt 3 strict: survey next macro example candidate
+files: tests/native/examples/macro_mixin_inject.swg (done)

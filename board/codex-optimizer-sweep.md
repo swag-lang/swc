@@ -1,3 +1,3 @@
-updated: 20270102T143630Z
-doing: Prompt 3 strict: migrate optimizer unroll rename temporaries test
-files: tests/native/optimizer/unroll_renames_temporaries.swg
+updated: 20270102T143638Z
+doing: Prompt 3 strict: migrate optimizer negated lhs tests
+files: tests/native/optimizer/negated_lhs.swg

@@ -1,0 +1,1 @@
+Review question on an uncommitted native operator migration:  now has  returning  into , and tests use that pointer after the call. Does that contract sound right? My reading of clauses suggests result from/keeps counts may be required instead of ends; please inspect the clause checker semantics independently before I retain this batch.

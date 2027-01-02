@@ -1,3 +1,3 @@
-updated: 20270102T111939Z
-doing: Prompt 3: probe pointer-free flow for and for_elements tests
-files: tests/native/flow/for.swg; tests/native/flow/for_elements.swg
+updated: 20270102T112217Z
+doing: Prompt 3: migrate pointer-free tests/native/flow/flow.swg
+files: tests/native/flow/flow.swg

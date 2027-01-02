@@ -1,3 +1,3 @@
-updated: 20270102T113943Z
-doing: Prompt 3 strict: migrer les cas scalaires d’arrondi littéral flottant
-files: tests/native/types/float_literal_rounding.swg
+updated: 20270102T114031Z
+doing: Prompt 3 strict: vérifier conversion slice d’array fixe et indexation imbriquée
+files: tests/native/types/index_list_nested_indexable.swg

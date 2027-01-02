@@ -1,0 +1,1 @@
+Probe reverted:  reports one strict_err_escaping_view at : the callback borrows the local atomic , and task-owned storage outlives the source view under current contracts despite waiting for all tasks afterward. No diff remains.

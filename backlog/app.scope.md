@@ -308,3 +308,12 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Done when: those helpers exist once.
 - Evidence: size and time are compared by hand, three numbering schemes exist, and
   `package/docproperties.swg` reads a part without removing its BOM.
+
+### app.scope.047 — Keep the home folder test independent of the drives of the machine
+
+- Tags: #test #windows
+- Evidence: `viewerhome.swg:34` ended with the hang "the home folder results did not happen within 60 seconds" twice on
+  a Windows machine, once inside the batches and once alone, and passed on the next run. It lists the real drives
+  (`useDrives`), so a drive that is slow to answer can be the cause; this is not verified.
+- Next: time each drive of `completeHomeFolders` when the wait fails, and give the test its own list of drives.
+- Done when: the test answers the same on a machine with a sleeping or absent drive.

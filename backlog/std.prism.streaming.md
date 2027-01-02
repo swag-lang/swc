@@ -1697,3 +1697,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: size the feedback buffer from the output resolution. Measure on a discrete device whether a fifth transfer batch is ever needed.
 - Done when: no fixed number caps the work on a faster machine, and frame times while pages load stay within budget.
 - Related: std.prism.streaming.180, std.prism.streaming.183
+
+### std.prism.streaming.185 — Make the removal of a failed cooked pack hold under load
+
+- Tags: #test #windows #streaming
+- Evidence: `renderer.cookrecovery.swg:337` failed once in `batches -bc release --workers 2 --module std/prism` on
+  Windows ("the failure of an old pack only removes that pack") and passed seven times alone. `removePack` gives up
+  silently when the delete fails, which Windows does while another handle is open; the handle is not identified.
+- Next: report which of the two iterations fails and the error of the delete, then run the batches until it repeats.
+- Done when: the test cannot fail from the load of the machine.

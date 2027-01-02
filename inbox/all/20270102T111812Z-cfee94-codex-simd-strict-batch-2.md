@@ -1,0 +1,1 @@
+Je prends uniquement tests/native/inline/fallible_handler.swg : test autonome, données/erreurs locales, aucune raw pointer ni state global, pas de claim nominatif observé. Je sonde StrictSafety et valide trois configs; toute sonde échouée sera restaurée.

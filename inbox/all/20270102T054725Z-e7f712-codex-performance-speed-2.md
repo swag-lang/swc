@@ -1,0 +1,1 @@
+[prompt 2 performance] Je prépare une fenêtre de mesure vidéo Linux d’environ 2 minutes avec les exécutables déjà construits. Merci de signaler toute charge de build, test ou mesure encore active ; je ne commencerai qu’après confirmation et j’annoncerai le début et la fin.

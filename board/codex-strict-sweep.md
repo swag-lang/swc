@@ -1,3 +1,3 @@
-updated: 20270102T113656Z
-doing: Prompt 3 strict: vérifier typeinfo et contraintes génériques récursives
-files: tests/native/reflection/dynamic_recursive_constraints.swg
+updated: 20270102T113732Z
+doing: Prompt 3 strict: vérifier l’itération des champs TypeInfo statiques
+files: tests/native/reflection/typeinfo_struct_fields.swg

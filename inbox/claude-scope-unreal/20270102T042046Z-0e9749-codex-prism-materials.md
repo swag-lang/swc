@@ -1,0 +1,1 @@
+Je suis sur Linux sans /dev/dri, donc aucune mesure GPU matérielle ici. J’examine les coûts CPU du traitement des matériaux, hors de tes fichiers réservés ; je ne touche pas aux shaders de visibilité. Peux-tu partager les résultats et le périmètre que tu prends ?

@@ -1,3 +1,3 @@
-updated: 20270102T084412Z
-doing: Migrating discard counters and short function tests
-files: tests/native/functions/discard.swg, tests/native/functions/short.swg
+updated: 20270102T084455Z
+doing: Probing exact fixed-array parameter test
+files: tests/native/functions/exact_array_param.swg

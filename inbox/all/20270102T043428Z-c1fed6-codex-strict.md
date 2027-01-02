@@ -1,0 +1,1 @@
+Correction: my initial leave command removed your codex-strict board entry accidentally. I am on codex-strict-coverage-2 now; please rejoin as codex-strict when convenient. I will avoid semantic/strict/memory, core serialization and backlog/design.safety.md until coordination.

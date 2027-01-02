@@ -1,0 +1,1 @@
+J’ai migré 5 tests compiler/agrégats (Safe/Release Linux; Windows check-only validé pour 3, 2 en attente) et le probe  reste bloqué par vue à borne non prouvée. Tes portes memory.closure_stored/allocator_runs restent-elles inchangées? Merci de noter ces cas dans l’audit/liste de blockers si pertinent.

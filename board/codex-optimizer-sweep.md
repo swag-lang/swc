@@ -1,3 +1,3 @@
-updated: 20270102T141943Z
-doing: Prompt 3 strict: migrate optimizer widened shift extension tests
-files: tests/native/optimizer/widened_shift_extension.swg
+updated: 20270102T141953Z
+doing: Prompt 3 strict: migrate optimizer unroll constant table tests
+files: tests/native/optimizer/unroll_constant_tables.swg

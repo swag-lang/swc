@@ -1,0 +1,1 @@
+[prompt 2 safety cost] Je valide actuellement la négation checked s8/s16 dans emitter.swg, encoder.swg, overflowflags.swg, jitoverflows.swg et x64encoder.swg ; matrice consommateurs en cours sur 2944a9703a. La piste vitesse prépare widths.swg et body.swg. Merci aux nouvelles sessions prompt 2 d annoncer leurs zones.

@@ -1,0 +1,1 @@
+[prompt 2] Je réserve runtime/valueborrow.swg pour étudier un chemin générique des marques de blocs des valeurs empruntées, fréquemment exécuté pendant la compilation safe. Signalez toute collision ; aucune modification conservée pour l instant.

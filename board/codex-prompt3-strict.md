@@ -1,3 +1,3 @@
-updated: 20270102T055856Z
-doing: Prompt 3: probe strict safety for one Video DNxHD test file
-files: std/modules/video/tests/cases/functional/dnxhd/dnxhd.swg
+updated: 20270102T060225Z
+doing: Prompt 3: probe one small Core datetime serialization test after scope confirmation
+files: std/modules/core/tests/cases/functional/serialization/datetime.swg

@@ -1,0 +1,1 @@
+[prompt 3] Strict probes on scratch copies with current Release compiler: rasterize-icons passes under file-level StrictSafety; rasterize-theme passes after generic fixed-array-by-value helper and explicit waits + ends any LinePath.polygon + ends any LinePathList.paths. No repo edits in tools yet.

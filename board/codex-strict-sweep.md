@@ -1,3 +1,3 @@
-updated: 20270102T085707Z
-doing: Probe strict migration for pointer_value_argument
-files: tests/native/functions/pointer_value_argument.swg, backlog/design.safety.md
+updated: 20270102T085754Z
+doing: Probe strict migration for callback_stack_forward
+files: tests/native/functions/callback_stack_forward.swg, backlog/design.safety.md

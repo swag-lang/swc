@@ -408,7 +408,7 @@ internal impl Renderer
         .visibilityInGBuffer           = false
         let features = .device.features()
         .splitVisibilityActive = .splitVisibility and not pickOnly and not .settings.isNeutral() and
-                                 .drawSamples == 1 and features.fragmentStores and .bakedIrradianceTable.atlas.isEmpty() and
+                                 .drawSamples == 1 and features.fragmentStores and not .bakedIrradianceTable.isBound() and
                                  cast(u64, width) * height <= features.maxStorageBufferBytes / #sizeof(Shading.StoredVisibilitySurface)
         if .splitVisibilityActive
         {

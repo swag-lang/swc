@@ -923,8 +923,15 @@ impl Renderer
     // Sets how many screen pixels the error of a level of detail may cover where a primitive is
     // drawn: each draw of a cooked primitive uses the coarsest level within it among those
     // resident, else its finest resident one, and the levels finer than the screen needs are not
-    // read. Zero draws the finest level of every primitive. The default is one pixel.
+    // read. Zero draws the finest level of every primitive. The error set holds whatever
+    // [[Prism.LevelOfDetailSettings.meshError]] says; until then, the renderer follows the settings.
     mtd setMeshLevelError(pixels: f32)
+    {
+        .meshLevelErrorSet = true
+        .applyMeshLevelError(pixels)
+    }
+
+    private mtd applyMeshLevelError(pixels: f32)
     {
         .meshLevelError = Math.max(pixels, 0)
         if let streaming = .meshStreaming
@@ -941,8 +948,29 @@ impl Renderer
     // level it draws, so that a coarse caster does not shadow the finer surface it stands for.
     // A dense primitive with a cluster hierarchy casts instead the clusters of a cut of it within
     // the same texels, when that cut holds fewer triangles. Zero draws the finest resident level.
-    // The default is one texel. The pages of the virtual shadow maps are drawn again.
+    // The error set holds whatever [[Prism.LevelOfDetailSettings.shadowError]] says; until then, the renderer
+    // follows the settings. The pages of the virtual shadow maps are drawn again.
     mtd setMeshShadowLevelError(texels: f32)
+    {
+        .meshShadowErrorSet = true
+        .applyMeshShadowError(texels)
+    }
+
+    // Takes the errors of the levels of detail from the settings of the frame, unless the host set them.
+    internal mtd applyLevelOfDetail()
+    {
+        if not .meshLevelErrorSet and .meshLevelError != Math.max(.settings.levelOfDetail.meshError, 0)
+        {
+            .applyMeshLevelError(.settings.levelOfDetail.meshError)
+        }
+
+        if not .meshShadowErrorSet and .meshShadowError != Math.max(.settings.levelOfDetail.shadowError, 0)
+        {
+            .applyMeshShadowError(.settings.levelOfDetail.shadowError)
+        }
+    }
+
+    private mtd applyMeshShadowError(texels: f32)
     {
         if .meshShadowError != Math.max(texels, 0)
         {

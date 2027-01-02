@@ -440,7 +440,8 @@ internal impl Renderer
 
         // The shadow views draw their masked casters without the frame's texture bias. Those whose
         // casters the streaming changed are drawn again ([[retainSettledShadows]]).
-        prepared.mipBias         = cameraFrame.temporalUpscaling ? Math.log2(cast(f32, cameraFrame.width) / cameraFrame.outputWidth) : 0
+        let upscaleBias = cameraFrame.temporalUpscaling ? Math.log2(cast(f32, cameraFrame.width) / cameraFrame.outputWidth) : 0
+        prepared.mipBias         = upscaleBias + .settings.textures.mipBias
         prepared.streamingMeshes = .meshStreaming and .meshStreaming.active.items.count != 0
         if not .activeView.isValid()
         {
@@ -1066,6 +1067,7 @@ private impl Renderer
         {
             swap(ref .drawItems, ref slot.culled)
             .settings = slot.request.settings
+            .applyLevelOfDetail()
         }
     }
 

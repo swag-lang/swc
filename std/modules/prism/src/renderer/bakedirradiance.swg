@@ -124,6 +124,9 @@ struct BakedIrradianceDemand
 
 impl BakedIrradianceTable
 {
+    // Whether draws read bindings of the scene. [[upload]] empties the descriptions when no image of them streams.
+    mtd const isBound()->bool => .buffer.descriptor.isValid()
+
     mtd describe(renderer: *const Renderer, scene: *const Scene)
     {
         let count = scene.bakedIrradiance.count

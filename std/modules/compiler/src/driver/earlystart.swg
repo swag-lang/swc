@@ -29,6 +29,7 @@ struct EarlyStart
         ready:   Sync.Event       // The first part is in memory, or cannot be
         done:    Sync.Event       // The second part is there, or `failure` tells why it cannot
         ended:   Sync.Event       // The program returned
+        needed:  Sync.Event       // The program waits for the second part, or returned. Only used on demand
         failure: String
         thread:  Threading.Thread
     }
@@ -63,6 +64,7 @@ impl EarlyStart
         .ready.init(manual: true)
         .done.init(manual: true)
         .ended.init(manual: true)
+        .needed.init(manual: true)
         let isStarted = .startThread()
         .traceCalls(ref lowered.module, .split.keys.toSlice(), .split.calls)
         .moved = .removeUnused(lowered, .split.count)
@@ -91,6 +93,7 @@ impl EarlyStart
         }
 
         .ended.signal()
+        .needed.signal()
         if isStarted
         {
             .thread.wait()
@@ -201,6 +204,12 @@ impl EarlyStart
             return
         }
 
+        // Without a thread, the program has not started, so that nothing can ask for the rest.
+        if owner.options.earlyStartOnDemand and .thread.isValid()
+        {
+            .needed.wait()
+        }
+
         var keys: Array!{u64}
         var program = .lowering.finish(ref keys)
         if program.errorCount != 0
@@ -295,7 +304,15 @@ impl EarlyStart
     // stop it at any time.
     private mtd noteUse(keys: [..] const u64)
     {
-        discard expect .ended.waitFor(2_s)
+        if .owner!.options.earlyStartOnDemand
+        {
+            .ended.wait()
+        }
+        else
+        {
+            discard expect .ended.waitFor(2_s)
+        }
+
         let calls  = cast([*] const u8, .runner.program().dataAddress(.split.calls))
         let traces = cast([*] const u8, .runner.program().dataAddress(.traces))
         for key, i in keys
@@ -314,6 +331,7 @@ impl EarlyStart
 private func awaitFunction(start: *EarlyStart, slot: u64)
 {
     start.awaited[slot] = true
+    start.needed.signal()
     start.done.wait()
     if not start.failure.isEmpty()
     {

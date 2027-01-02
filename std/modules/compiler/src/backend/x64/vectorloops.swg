@@ -633,7 +633,7 @@ private impl Emitter
         asm.vex(false, .None, .Op0F, 0x11, dst, NoReg, memOperand(mem))
         if not isLast
         {
-            asm.vex(true, .P66, .Op0F3A, 0x39, dst, NoReg, memOperand(end))
+            asm.vex(true, .P66, .Op0F3A, 0x39, dst, NoReg, memOperand(end), trail: 1)
             asm.byte(1)
             return
         }
@@ -641,7 +641,7 @@ private impl Emitter
         .takeHighHalf(dst, dst)
         asm.vex(false, .P66, .Op0F, 0xD6, dst, NoReg, memOperand(end))
         end.disp += 8
-        asm.vex(false, .P66, .Op0F3A, 0x16, dst, NoReg, memOperand(end))
+        asm.vex(false, .P66, .Op0F3A, 0x16, dst, NoReg, memOperand(end), trail: 1)
         asm.byte(2)
     }
 
@@ -764,7 +764,7 @@ private impl Emitter
             // puts the middle two quadwords in order.
             high.disp -= 8
             asm.vex(true, .None, .Op0F, 0x10, dst, NoReg, memOperand(low))
-            asm.vex(true, .P66, .Op0F, 0xC6, dst, dst, memOperand(high))
+            asm.vex(true, .P66, .Op0F, 0xC6, dst, dst, memOperand(high), trail: 1)
             asm.byte(0x0A)
             asm.vex(true, .P66, .Op0F3A, 0x00, dst, NoReg, regOperand(dst), w: true)
             asm.byte(0xD8)
@@ -777,7 +777,7 @@ private impl Emitter
         }
 
         asm.vex(false, .None, .Op0F, 0x10, dst, NoReg, memOperand(low))
-        asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high))
+        asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high), trail: 1)
         asm.byte(1)
     }
 
@@ -966,7 +966,7 @@ private impl Emitter
             {
                 var high = mem
                 high.disp += VectorBytes / 2
-                .asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high))
+                .asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high), trail: 1)
                 .asm.byte(1)
             }
 

@@ -1,0 +1,1 @@
+Je propose de prendre un cas isolé dans tests/native/reflection/*.swg (19 fichiers, actuellement aucun marker au niveau du sous-dossier). Je vérifie d’abord qu’aucun owner ne les revendique et ne modifie rien sans le signaler.

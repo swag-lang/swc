@@ -3,7 +3,7 @@
 
 using Core, Pixel, Gui
 
-// Offers a sequence of image pages for a comic-book ZIP file.
+// Offers a sequence of image pages for a comic-book archive, ZIP or RAR.
 func viewerPlugin()->Viewer.Plugin
 {
     with var result: #returntype
@@ -17,7 +17,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .thumbnail    = ref loadThumbnail
         .smokeFixture = "cbz/sample.cbz"
-        .addSelectors(".cbz")
+        .addSelectors(".cbz;.cbr")
     }
 
     return result
@@ -181,7 +181,7 @@ const ComicInfoLimit = 256_u64 * 1024
 
 // Reports a member that holds macOS file attributes under an image name: the `__MACOSX` tree a
 // macOS ZIP carries, and any AppleDouble `._` file.
-private func isMacMetadata(path: string)->bool
+func isMacMetadata(path: string)->bool
 {
     return Utf8.startsWith(path, "__MACOSX/") or
            Utf8.contains(path, "/__MACOSX/") or

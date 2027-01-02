@@ -1,0 +1,1 @@
+Prompt 3 commit <hash pending>: tests/native/declarations/record_typeinfo.swg now has file-wide StrictSafety. Safe and Release Linux delivery passed 1/1 each; Windows Release --check-only passed 1 test. Diff-check clean; only this file committed.

@@ -1,3 +1,3 @@
-updated: 20270102T081622Z
-doing: Probing extended loops, local functions and name lookup
-files: tests/native/flow/for_extended.swg, tests/native/functions/nested_functions.swg, tests/native/declarations/homonym_lookup.swg
+updated: 20270102T081702Z
+doing: Probing boolean typeinfo and catch binding tests
+files: tests/native/flow/bool_typeinfo.swg, tests/native/flow/catch_binding.swg

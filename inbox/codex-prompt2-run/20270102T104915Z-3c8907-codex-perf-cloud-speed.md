@@ -1,0 +1,1 @@
+Recherche Prompt 2 : je souhaite tester temporairement dans mon clone body.swg en désactivant Switcher uniquement pour Prism.Maya.Reader.advance, afin de comparer le code réel sans table. Aucun changement ne sera conservé. Votre session revendique le backend hors Packer ; êtes-vous encore actif sur body.swg ou switcher.swg ?

@@ -9,7 +9,7 @@ using Core, Core.Math
 // that took `t` milliseconds at scale `s` would take the target time at about
 // `s * sqrt(target / t)`. The renderer first deducts measured output-sized work from both
 // the target and the frame time. The controller lowers the scale only after consecutive frames exceed
-// [[Prism.ResolutionSettings.targetMs]]. The renderer allows a longer transient during fast
+// the target. The renderer allows a longer transient during fast
 // camera motion to preserve detail while temporal reconstruction has less usable history.
 // The scale rises one step at a time when the next step fits with a margin. It ignores the
 // times of its first [[Prism.DynamicResolution.SettleFrames]] frames, and as many after a change,
@@ -17,7 +17,8 @@ using Core, Core.Math
 //
 // The scale moves by [[Prism.DynamicResolution.Step]] down from the settings' largest scale, and
 // stays within their bounds, so that the render size changes only when a step is crossed. A [[Prism.Renderer]] with
-// [[Prism.ResolutionSettings.dynamic]] feeds its own controller from GPU timings. Without
+// [[Prism.ResolutionSettings.dynamic]] feeds its own controller from GPU timings, with the frame
+// time of [[Prism.RenderSettings.targetFps]] as the target. Without
 // GPU timings a program can supply its own measurements to [[Prism.DynamicResolution.update]]
 // and give the scale to [[Prism.Renderer.setRenderScale]].
 struct DynamicResolution
@@ -89,19 +90,19 @@ impl DynamicResolution
 
     // Updates the scale from one measurement in milliseconds and returns whether it changed.
     //
-    // The controller first enforces the bounds and steps of `settings`. It ignores nonpositive
-    // measurements and holds the scale when [[Prism.ResolutionSettings.dynamic]] is off.
+    // `targetMs` is the frame time to hold. The controller first enforces the bounds and steps of
+    // `settings`. It ignores nonpositive measurements and targets, and holds the scale when [[Prism.ResolutionSettings.dynamic]] is off.
     // Three consecutive overruns confirm a drop. During fast camera motion the renderer
     // requires eight and limits the drop to one step. The recovery wait halves when the
     // estimated time at the next step fits within 75% of the budget.
-    mtd update(frameMs: f32, settings: ResolutionSettings)->bool
-        => .updateMeasured(frameMs, 0, settings)
+    mtd update(frameMs, targetMs: f32, settings: ResolutionSettings)->bool
+        => .updateMeasured(frameMs, 0, targetMs, settings)
 }
 
 internal impl DynamicResolution
 {
     // Updates from a timed frame whose output-sized passes retain their cost when the scale changes.
-    mtd updateMeasured(frameMs, outputMs: f32, settings: ResolutionSettings)->bool
+    mtd updateMeasured(frameMs, outputMs, targetMs: f32, settings: ResolutionSettings)->bool
     {
         let bounded = snapped(.scale, settings)
         if bounded != .scale
@@ -110,7 +111,7 @@ internal impl DynamicResolution
             return true
         }
 
-        if not settings.dynamic or not Math.isFinite(frameMs) or frameMs <= 0 or settings.targetMs <= 0
+        if not settings.isAdaptive() or not Math.isFinite(frameMs) or frameMs <= 0 or targetMs <= 0
         {
             return false
         }
@@ -122,9 +123,8 @@ internal impl DynamicResolution
         }
 
         .resizePixels = 0
-        let target = settings.targetMs
         let fixed  = Math.isFinite(outputMs) ? Math.clamp(outputMs, 0, frameMs) : 0
-        if frameMs > target
+        if frameMs > targetMs
         {
             // Even the fastest frame in the run must justify the drop. A single
             // upload or pipeline stall cannot determine the size of the next grid.
@@ -150,7 +150,7 @@ internal impl DynamicResolution
                 return false
             }
 
-            let sceneBudget = Math.max(target - .fastestOverOutputMs, 0)
+            let sceneBudget = Math.max(targetMs - .fastestOverOutputMs, 0)
             var lower = stepAtMost(.scale * Math.sqrt(sceneBudget / sceneMs), settings)
             if .motionFrames
             {
@@ -175,14 +175,14 @@ internal impl DynamicResolution
         let ratio   = higher / .scale
         let sceneMs = .averageMs - .averageOutputMs
         let nextMs  = .averageOutputMs + sceneMs * ratio * ratio
-        if higher <= .scale or nextMs > target * Headroom
+        if higher <= .scale or nextMs > targetMs * Headroom
         {
             .roomy = 0
             return false
         }
 
         .roomy += 1
-        let waitFrames = nextMs <= target * 0.75 ? RaiseFrames / 2 : RaiseFrames
+        let waitFrames = nextMs <= targetMs * 0.75 ? RaiseFrames / 2 : RaiseFrames
         if .roomy < waitFrames
         {
             return false
@@ -257,7 +257,7 @@ internal impl DynamicResolution
     mtd resize(width, height: u32, settings: ResolutionSettings)->bool
     {
         let previousPixels = .outputPixels
-        .outputPixels = settings.dynamic ? cast(f64, width) * height : 0
+        .outputPixels = settings.isAdaptive() ? cast(f64, width) * height : 0
         if .outputPixels == 0
         {
             .resizePixels = 0

@@ -12,7 +12,7 @@ impl ImageStreaming
     const ImageUpdatesPerFrame  = 24_u32
 
     mtd const stageMicros()->u64
-        => .sliceMicros ? .sliceMicros : cast(u64, ResolutionSettings{}.targetMs * 1000 * StreamingFrameBudget.GpuFrameShare / 3)
+        => .sliceMicros ? .sliceMicros : cast(u64, RenderSettings.DefaultTargetMs * 1000 * StreamingFrameBudget.GpuFrameShare / 3)
 
     // Bytes of image levels a frame writes under `budget`. A slow frame writes more, or a scene that draws slowly would also
     // load slowly. A device that copies faster than the budget asks for writes what it can.

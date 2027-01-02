@@ -50,7 +50,7 @@ using Core.Math
 
         Swag.require((settings.tracedReflections.resolution == .Full) == (quality == .UltraHigh))
         Swag.require(settings.screenSpace.antiAliasing.enabled == (quality != .Low))
-        Swag.require(settings.resolution.dynamic, "every level follows the frame time")
+        Swag.require(settings.resolution.isAdaptive(), "every level leaves room to adapt to the frame time")
         Swag.require(not settings.shadows.traced.enabled, "no level traces the sun shadow")
         Swag.require(settings.visibilityBuffer == (quality != .Low) and settings.softwareRaster == advanced)
         Swag.require(settings.samples == 1, "no level multisamples a scene that the temporal passes smooth")
@@ -74,7 +74,6 @@ using Core.Math
     for previous in [RenderQuality.Low, .Medium, .High, .UltraHigh, .Reference]
     {
         var settings: RenderSettings
-        settings.resolution.dynamic          = true
         settings.shadows.traced.enabled      = true
         settings.visibilityBuffer            = true
         settings.softwareRaster              = true
@@ -95,6 +94,26 @@ using Core.Math
         Swag.require(settings.globalIllumination.rayBudget == fresh.globalIllumination.rayBudget)
         Swag.require(settings.volumetricFog.slices == fresh.volumetricFog.slices)
     }
+}
+
+// The frame rate and the choice to adapt to it belong to the caller: no level changes them.
+#test
+{
+    var settings: RenderSettings
+    Swag.require(settings.targetFps == 30 and Core.Math.isEqualEpsilon(settings.targetMs(), 33.3333, 1e-3))
+    Swag.require(settings.resolution.dynamic and not settings.resolution.isAdaptive(), "the size is fixed until a level gives it room")
+
+    settings.targetFps          = 60
+    settings.resolution.dynamic = false
+    for quality in [RenderQuality.Low, .Medium, .High, .UltraHigh, .Reference]
+    {
+        settings.setQuality(quality)
+        Swag.require(settings.targetFps == 60 and not settings.resolution.dynamic)
+        Swag.require(not settings.resolution.isAdaptive())
+    }
+
+    settings.targetFps = 0
+    Swag.require(settings.targetMs() == 0, "no target has no frame time")
 }
 
 // Reference leaves the exposure and the background to the caller, as every level does, and the
@@ -144,14 +163,11 @@ using Core.Math
         for quality, index in presets
         {
             var settings: RenderSettings
-            settings.resolution.dynamic = false
             settings.setQuality(previous)
             settings.setQuality(quality)
             let screen  = settings.screenSpace
             let samples = 1_u32 << cast(u32, index)
-            Swag.require(settings.resolution.dynamic, "every level turns dynamic resolution on, whatever the level before")
-            let budget = 1000.0_f32 / (index >= 2 ? 30 : 60)
-            Swag.require(Core.Math.isEqualEpsilon(settings.resolution.targetMs, budget, 1e-4))
+            Swag.require(settings.resolution.isAdaptive(), "every level leaves room to adapt, whatever the level before")
             Swag.require(Core.Math.isEqualEpsilon(settings.resolution.minScale, floors[index], 1e-5) and settings.resolution.maxScale == 1,
                          Core.Format.toString("preset % has scale bounds % to %", quality, settings.resolution.minScale, settings.resolution.maxScale))
             Swag.require(settings.resolution.maxPixels == widths[index] * widths[index] / 16 * 9)
@@ -505,7 +521,7 @@ func requireReferenceSettings(settings: RenderSettings)
     Swag.require(not settings.globalIllumination.enabled)
     Swag.require(not settings.tracedReflections.enabled and not settings.shadows.traced.enabled)
     Swag.require(not settings.autoExposure.enabled and settings.bloom.intensity == 0)
-    Swag.require(not settings.resolution.dynamic and settings.resolution.sharpness == 0)
+    Swag.require(not settings.resolution.isAdaptive() and settings.resolution.sharpness == 0)
     Swag.require(not settings.volumetricFog.enabled and not settings.emissiveLights)
     Swag.require(not settings.gpuLightClusters and not settings.gpuCulling)
     Swag.require(not settings.visibilityBuffer and

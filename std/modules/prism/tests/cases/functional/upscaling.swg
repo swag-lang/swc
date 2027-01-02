@@ -74,55 +74,52 @@ func frameViewport(device: RecordingDevice)->Vector4
     return result
 }
 
-// Resolution settings that allow every scale from 0.25 to 1, with dynamic resolution on.
-func dynamicSettings(targetMs: f32)->ResolutionSettings
-{
-    return {maxScale: 1, minScale: 0.25, dynamic: true, targetMs: targetMs}
-}
+// Resolution settings that let the frame time choose every scale from 0.25 to 1.
+const AdaptiveSettings: ResolutionSettings = {maxScale: 1, minScale: 0.25, dynamic: true}
 
 // One stall cannot set the scale, even when followed by a real overload.
 #test
 {
-    let settings = dynamicSettings(10)
+    let settings = AdaptiveSettings
     var control: DynamicResolution
     Swag.require(control.scale == 1)
 
     // At scale one, frames twice the budget: the pixels must halve, a scale under 0.71.
     for _ in DynamicResolution.SettleFrames
     {
-        Swag.require(not control.update(20, settings))
+        Swag.require(not control.update(20, 10, settings))
     }
 
-    Swag.require(not control.update(100, settings))
-    Swag.require(not control.update(8, settings) and control.scale == 1)
-    Swag.require(not control.update(100, settings))
-    Swag.require(not control.update(20, settings))
-    Swag.require(control.update(20, settings))
+    Swag.require(not control.update(100, 10, settings))
+    Swag.require(not control.update(8, 10, settings) and control.scale == 1)
+    Swag.require(not control.update(100, 10, settings))
+    Swag.require(not control.update(20, 10, settings))
+    Swag.require(control.update(20, 10, settings))
     Swag.require(control.scale == 0.7, "the scale fits the pixels of the budget, on its steps")
 
     // The frames measured before the change reached the GPU say nothing of the new scale.
     for _ in DynamicResolution.SettleFrames
     {
-        Swag.require(not control.update(40, settings) and control.scale == 0.7)
+        Swag.require(not control.update(40, 10, settings) and control.scale == 0.7)
     }
 
     // Frames well within the budget raise the scale one step, after a while.
     for _ in DynamicResolution.RaiseFrames / 2 - 1
     {
-        Swag.require(not control.update(4, settings))
+        Swag.require(not control.update(4, 10, settings))
     }
 
-    Swag.require(control.update(4, settings) and Math.isEqualEpsilon(control.scale, 0.75, 1e-5))
+    Swag.require(control.update(4, 10, settings) and Math.isEqualEpsilon(control.scale, 0.75, 1e-5))
 
     // Frames that would leave no room once raised keep the scale where it is.
     for _ in DynamicResolution.SettleFrames
     {
-        discard control.update(9.5, settings)
+        discard control.update(9.5, 10, settings)
     }
 
     for _ in DynamicResolution.RaiseFrames * 2
     {
-        Swag.require(not control.update(9.5, settings))
+        Swag.require(not control.update(9.5, 10, settings))
     }
 
     Swag.require(Math.isEqualEpsilon(control.scale, 0.75, 1e-5))
@@ -131,39 +128,39 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 // A scale change can save scene pixels while the output-sized passes keep their cost.
 #test
 {
-    let settings = dynamicSettings(16.6)
+    let settings = AdaptiveSettings
     var control: DynamicResolution
     for _ in DynamicResolution.SettleFrames + 2
     {
-        Swag.require(not control.updateMeasured(24, 12, settings))
+        Swag.require(not control.updateMeasured(24, 12, 16.6, settings))
     }
 
-    Swag.require(control.updateMeasured(24, 12, settings))
+    Swag.require(control.updateMeasured(24, 12, 16.6, settings))
     Swag.require(Math.isEqualEpsilon(control.scale, 0.6, 1e-5))
 
     for _ in DynamicResolution.SettleFrames
     {
-        Swag.require(not control.updateMeasured(24, 12, settings))
+        Swag.require(not control.updateMeasured(24, 12, 16.6, settings))
     }
 
     for _ in DynamicResolution.RaiseFrames
     {
-        Swag.require(not control.updateMeasured(16.32, 12, settings))
+        Swag.require(not control.updateMeasured(16.32, 12, 16.6, settings))
     }
 
     control.reset(0.6, settings)
     for _ in DynamicResolution.SettleFrames + DynamicResolution.RaiseFrames - 1
     {
-        Swag.require(not control.updateMeasured(14, 10, settings))
+        Swag.require(not control.updateMeasured(14, 10, 16.6, settings))
     }
 
-    Swag.require(control.updateMeasured(14, 10, settings))
+    Swag.require(control.updateMeasured(14, 10, 16.6, settings))
     Swag.require(Math.isEqualEpsilon(control.scale, 0.65, 1e-5))
 
     control.reset(1, settings)
     for _ in DynamicResolution.SettleFrames + 6
     {
-        Swag.require(not control.updateMeasured(24, 24, settings))
+        Swag.require(not control.updateMeasured(24, 24, 16.6, settings))
     }
 
     Swag.require(control.scale == 1)
@@ -175,7 +172,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     const Delay = 3
     for target in [16.6_f32, 33.3_f32]
     {
-        let settings = dynamicSettings(target)
+        let settings = AdaptiveSettings
         let fixed = 12 * target / 16.6
         let scene = fixed
         var control: [2] DynamicResolution
@@ -193,7 +190,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
                 let measured  = delayed[mode][slot]
                 delayed[mode][slot] = elapsed
                 missed[mode]  += cast(u32, elapsed > target)
-                changes[mode] += cast(u32, control[mode].updateMeasured(measured, mode == 0 ? 0 : fixed, settings))
+                changes[mode] += cast(u32, control[mode].updateMeasured(measured, mode == 0 ? 0 : fixed, target, settings))
             }
         }
 
@@ -229,15 +226,15 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 // A small margin allows a return to native after a longer confirmation.
 #test
 {
-    let settings = dynamicSettings(10)
+    let settings = AdaptiveSettings
     var control: DynamicResolution
     control.reset(0.95, settings)
     for _ in DynamicResolution.SettleFrames + DynamicResolution.RaiseFrames - 1
     {
-        Swag.require(not control.update(8, settings))
+        Swag.require(not control.update(8, 10, settings))
     }
 
-    Swag.require(control.update(8, settings) and control.scale == 1)
+    Swag.require(control.update(8, 10, settings) and control.scale == 1)
 }
 
 // Moving quickly needs more confirmation and limits the loss to a step.
@@ -263,7 +260,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
             }
 
             control.observeCamera(camera)
-            let changed = control.update(80, settings)
+            let changed = control.update(80, preset.targetMs(), settings)
             Swag.require(changed == (frame == DynamicResolution.SettleFrames + 7))
         }
 
@@ -271,7 +268,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
         for _ in 80
         {
             control.observeCamera(camera)
-            discard control.update(80, settings)
+            discard control.update(80, preset.targetMs(), settings)
         }
 
         Swag.require(control.scale == settings.minScale)
@@ -282,29 +279,29 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 // scale, and does not move without dynamic resolution.
 #test
 {
-    var settings = dynamicSettings(10)
+    var settings = AdaptiveSettings
     settings.maxScale = 0.8
     settings.minScale = 0.625
     var control: DynamicResolution
-    Swag.require(control.update(0, settings) and control.scale == 0.8, "a scale above the bounds comes down to them at once")
+    Swag.require(control.update(0, 10, settings) and control.scale == 0.8, "a scale above the bounds comes down to them at once")
     Swag.require(Math.isEqualEpsilon(DynamicResolution.snapped(0.63, settings), 0.65, 1e-5))
     Swag.require(DynamicResolution.snapped(0.1, settings) == 0.5 and DynamicResolution.snapped(2, settings) == 0.8)
 
     // A frame far over the budget stops at the smallest scale.
     for _ in DynamicResolution.SettleFrames
     {
-        discard control.update(100, settings)
+        discard control.update(100, 10, settings)
     }
 
-    Swag.require(not control.update(100, settings))
-    Swag.require(not control.update(100, settings))
-    Swag.require(control.update(100, settings) and control.scale == 0.5)
+    Swag.require(not control.update(100, 10, settings))
+    Swag.require(not control.update(100, 10, settings))
+    Swag.require(control.update(100, 10, settings) and control.scale == 0.5)
 
     settings.dynamic = false
     control.reset(0.62, settings)
     for _ in 100
     {
-        Swag.require(not control.update(1, settings))
+        Swag.require(not control.update(1, 10, settings))
     }
 
     Swag.require(Math.isEqualEpsilon(control.scale, 0.6, 1e-5))
@@ -361,7 +358,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(renderer.renderScale() == 1)
 
     // Every target keeps at least one pixel each way.
-    renderer.settings.resolution = {maxScale: 0.25, minScale: 0.25}
+    renderer.settings.resolution = {maxScale: 0.25, minScale: 0.25, dynamic: false}
     let tiny = renderer.renderSize(1, 2)
     Swag.require(tiny.width == 1 and tiny.height == 1)
 }
@@ -400,18 +397,18 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 // A resize ignores timings in flight, then the new measurements can lower the scene budget.
 #test
 {
-    let settings = dynamicSettings(10)
+    let settings = AdaptiveSettings
     var control: DynamicResolution
     Swag.require(not control.resize(80, 60, settings))
     Swag.require(control.resize(160, 120, settings) and control.scale == 0.5)
     for _ in DynamicResolution.SettleFrames
     {
-        Swag.require(not control.update(40, settings))
+        Swag.require(not control.update(40, 10, settings))
     }
 
-    Swag.require(not control.update(40, settings))
-    Swag.require(not control.update(40, settings))
-    Swag.require(control.update(40, settings) and control.scale == 0.25)
+    Swag.require(not control.update(40, 10, settings))
+    Swag.require(not control.update(40, 10, settings))
+    Swag.require(control.update(40, 10, settings) and control.scale == 0.25)
     Swag.require(control.resize(80, 60, settings) and control.scale == 0.5, "the resize follows the new pixel budget")
 }
 
@@ -437,7 +434,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
     renderer.settings.screenSpace.antiAliasing.enabled = true
-    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25}
+    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, dynamic: false}
     renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
     for view in [ScreenSpaceDebugView.Clusters, ScreenSpaceDebugView.Normals, ScreenSpaceDebugView.Roughness]
     {
@@ -465,7 +462,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
     renderer.settings.screenSpace.antiAliasing.enabled = true
-    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, sharpness: 0.5}
+    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, dynamic: false, sharpness: 0.5}
     renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
 
     Swag.require(livePasses(ref renderer, "temporal upscale") == 1 and livePasses(ref renderer, "anti-aliasing") == 0)
@@ -498,7 +495,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
-    renderer.settings.resolution = {maxScale: 1, minScale: 0.25}
+    renderer.settings.resolution = {maxScale: 1, minScale: 0.25, dynamic: false}
     renderer.setRenderScale(0.5)
     renderScreenSpace(ref device, ref renderer, 2, 64, 48, ref world)
     Swag.require(renderer.temporal.valid and renderer.temporal.width == 32)
@@ -532,7 +529,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
         var renderer        = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled = variant == 1
         renderer.settings.screenSpace.antiAliasing.enabled = variant == 1
-        renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial}
+        renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, dynamic: false, upscaling: .Spatial}
         renderScreenSpace(ref device, ref renderer, 1, 64, 48)
         Swag.require(livePasses(ref renderer, "spatial upscale") == 1 and livePasses(ref renderer, "temporal upscale") == 0)
         Swag.require(renderer.upscaler.spatialPipeline.id != 0 and renderer.upscaler.temporalPipeline.id == 0)
@@ -553,7 +550,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     let gpu:    IDevice = ref device
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled = true
-    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25}
+    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, dynamic: false}
     let scene = screenCube()
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -599,7 +596,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     var world: RenderWorld
     renderer.settings.screenSpace.enabled = true
-    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25}
+    renderer.settings.resolution = {maxScale: 0.5, minScale: 0.25, dynamic: false}
     renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
     let viewport = frameViewport(device)
     Swag.require(viewport.x == 32 and viewport.y == 24 and Math.isEqualEpsilon(viewport.w, -1, 1e-6))

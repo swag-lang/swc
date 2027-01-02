@@ -30,7 +30,7 @@ func motionLuminance(color: Color)->f32
     var world: RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {quality: .High})
-    renderer.settings.resolution.targetMs  = 0
+    renderer.settings.targetFps            = 0
     renderer.settings.autoExposure.enabled = false
     expect renderer.upload(ref scene)
 

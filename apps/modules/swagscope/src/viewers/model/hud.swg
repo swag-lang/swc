@@ -92,7 +92,7 @@ impl ModelView
             .addBadge(switchRestoreKey(option), hudSwitchLabel(option), command: command)
         }
 
-        let factory = Prism.RenderOptions.preset(.prism.quality)
+        let factory = .prism.defaults()
         if .prism.shadows.enabled != factory.shadows.enabled
         {
             .addBadge(RestoreShadows, "Shadows", .prism.shadows.enabled ? "On" : HudTexts.ui_Off, .Setting)
@@ -158,11 +158,11 @@ impl ModelView
             catch .showDiagnostic(Diagnostics[0])
 
         case RestoreShadows:
-            .prism.shadows.enabled = Prism.RenderOptions.preset(.prism.quality).shadows.enabled
+            .prism.shadows.enabled = .prism.defaults().shadows.enabled
             .prism.apply()
 
         case RestoreIndirect:
-            .prism.globalIllumination.enabled = Prism.RenderOptions.preset(.prism.quality).globalIllumination.enabled
+            .prism.globalIllumination.enabled = .prism.defaults().globalIllumination.enabled
             .prism.apply()
 
         case RestoreExposure:

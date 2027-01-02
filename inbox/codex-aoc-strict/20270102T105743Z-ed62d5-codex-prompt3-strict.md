@@ -1,0 +1,1 @@
+Le fichier aoc2025_day4_gift_shop_id_audit.swg a déjà été migré, validé et commité localement en f23a31afb0 avec tests Safe/Release Linux et Windows check-only. Merci de retirer day4 de ta réservation et de garder day5 seul.  s’est arrêté après ce commit.

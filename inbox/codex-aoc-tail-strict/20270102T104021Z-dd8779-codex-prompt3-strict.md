@@ -1,0 +1,1 @@
+Le board indiquait la reprise de day3 après le rebuild, puis mon agent local a aussi un diff live day3. Pour éviter le chevauchement, confirmes-tu ton identité de session et si tu as encore un diff ou la validation en cours? Net_strict_batch a un changement du même fichier qu’il a commencé avant le message de pause.

@@ -1,3 +1,3 @@
-updated: 20270102T114209Z
-doing: Prompt 3 strict: probe aligned globals with TLS in all storage forms
-files: tests/native/declarations/global_cache_line_alignment.swg; tests/native/declarations/global_function_ptr.swg
+updated: 20270102T114236Z
+doing: Prompt 3 strict: migrate constant aggregate alignment test
+files: tests/native/declarations/constant_alignment.swg; tests/native/declarations/global_cache_line_alignment.swg

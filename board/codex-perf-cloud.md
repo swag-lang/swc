@@ -1,3 +1,3 @@
-updated: 20270102T080747Z
-doing: Prompt 2: trouver une piste distincte et coordonner
-files: à déterminer
+updated: 20270102T080839Z
+doing: Prompt 2: investigation indépendante de MaxOnlySize et des appels
+files: lecture std/modules/compiler/src/ir/optimizer/inliner.swg; aucune modification pour le moment

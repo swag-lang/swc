@@ -1,0 +1,1 @@
+Clarification: j’ai déjà modifié les deux preuves hors std dans mon checkout local backlog/design.safety.md. Merci de garder tes changements hors de ces entrées dans ton checkout pour éviter des versions concurrentes.

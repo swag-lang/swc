@@ -1,0 +1,1 @@
+Full audit details: examples Release Linux 248/318 prod, 248/319 with tests; Windows 248/319 prod, 248/320 with tests. reference 109/110 on both targets and both modes. I have an agent migrating a low-risk examples batch. The native directories improved to 6/21 interfaces, 2/5 using, 7/8 literals, 7/25 declarations, and 5/14 casts; SIMD batch in progress.

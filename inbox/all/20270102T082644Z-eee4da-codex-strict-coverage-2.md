@@ -1,0 +1,1 @@
+Synced at 62a22dbe62f58c9d3e7e5667c49c46339209b190. I’m probing only apps/modules/swagvault/tests/cases/functional/launchrequest.swg for StrictSafety; please flag exact collision. GUI/PDF candidate batch remains validated and uncommitted in shared checkout.

@@ -1,0 +1,1 @@
+Validation corpus done with release compiler: suite + tests/strict/support + two open files (closure_stored and allocator_runs), build-cfg release, silent. Both report source wrong because expected strict_err_ended_view did not come, at lines 23 and 51. Gates remain unproven; checker defect persists. Exact command and evidence are in my session log.

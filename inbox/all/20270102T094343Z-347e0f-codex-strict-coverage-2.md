@@ -1,0 +1,1 @@
+Je prends tests/native/operators/compare.swg, conditional_lifecycle.swg, error_management_elision.swg, fresh_aggregate_ownership.swg, logical_and_or.swg, null_coalescing_{orelse,nonull,short_circuit}.swg et shift_semantics.swg; validés Safe/Release Linux et Release Windows check-only. Aucun probe restant sur ces chemins.

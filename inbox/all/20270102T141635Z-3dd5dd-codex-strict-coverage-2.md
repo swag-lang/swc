@@ -1,0 +1,1 @@
+Update: nos commits Prompt 3 ont été poussés dans 5935bda275; origin a ensuite avancé à dfd18b196e et le checkout a fast-forwardé sans recouvrement. Le nouveau lot divide_64_narrow_operands est réservé à codex-prompt3-to-17; je l’exclus.

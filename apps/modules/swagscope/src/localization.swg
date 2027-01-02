@@ -1116,6 +1116,7 @@ struct AppStrings
     help_PdfRotateClockwise:           string = "Turn the pages a quarter turn clockwise, without changing the file."
     help_PdfRotateCounterClockwise:    string = "Turn the pages a quarter turn counterclockwise, without changing the file."
     help_PdfPresentation:              string = "Show the pages full screen, one at a time."
+    help_SlideShow:                    string = "Show the slides full screen, one at a time."
     help_PdfZoomMenu:                  string = "Open the menu of zoom levels."
     help_PdfCopyText:                  string = "Copy the selected text to the clipboard."
     help_PdfSelectPage:                string = "Select all the text of the current page."

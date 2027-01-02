@@ -53,6 +53,8 @@ struct Panel
     slide:             u64 = Swag.U64.Max
     textMode:          bool
     notesMode:         bool
+    presenting:        bool     // The deck is shown full screen, one slide at a time.
+    slideShowButton:   maybe *IconButton
     searchCache:       SlideCache     // Serves the search worker.
     search:            DocumentSearch
     marked:            Viewer.SearchMatch     // The match shown on its slide; without a length there is none.
@@ -204,6 +206,7 @@ private impl Panel
 
     internal mtd retire()->bool
     {
+        maybeViewerWindowFor(me)?.retirePresentation(me)
         let opened   = .load.retire()
         let decoded  = .decoding.retire()
         let searched = .search.retire()
@@ -227,6 +230,7 @@ private impl Panel
             .services.chromeChanged(me)
         }
 
+        .refreshSlideShowButton()
         .previousButton.toolTip = .pagePreviousName()
         .nextButton.toolTip     = .pageNextName()
         if .slide >= count
@@ -255,6 +259,64 @@ private impl Panel
         }
 
         .services.showDetails(me, detail)
+    }
+
+    // Whether the deck has slides that a slide show can start from.
+    internal mtd const canStartSlideShow()->bool =>
+        not .drawingMode and not .load.isPending() and .slide < .presentation.slides.count
+
+    // Shows the slides alone, whatever was being read: the window keeps that reading to restore it.
+    internal mtd beginSlideShow()
+    {
+        .presenting = true
+        if .textMode or .notesMode
+        {
+            .textMode  = false
+            .notesMode = false
+            .changeReading()
+        }
+
+        .layoutSlide()
+        .refreshSlideShowButton()
+        .setFocus()
+    }
+
+    // Returns to the reading that the show started from, on the slide the show reached.
+    internal mtd endSlideShow(textMode, notesMode: bool)
+    {
+        .presenting = false
+        if textMode or notesMode
+        {
+            .textMode  = textMode
+            .notesMode = notesMode
+            .changeReading()
+        }
+
+        .layoutSlide()
+        .refreshSlideShowButton()
+        .setFocus()
+    }
+
+    mtd refreshSlideShowButton()
+    {
+        let button = .slideShowButton
+        if not button
+        {
+            return
+        }
+
+        button.setIcon(.theme().icon(.presenting ? .ExitFullScreen : .FullScreen, themeActionIconSize(.themeMetrics())))
+        button.setToolTip(.presenting ? texts().ui_LeaveSlideShow : texts().ui_SlideShow,
+                          Input.formatKeyShortcut(.Control | .Shift, .P))
+        button.enable(.presenting or .canStartSlideShow())
+
+        // A single slide brings no command bar over the document: the lens and the keys still show it.
+        button.show(.presentation.slides.count > 1)
+    }
+
+    mtd toggleSlideShow()
+    {
+        discard (maybeViewerWindowFor(me)?.toggleSlideShow(me) orelse false)
     }
 
     internal mtd showSlide(index: u64)
@@ -387,8 +449,8 @@ private impl Panel
             return
         }
 
-        let inset      = .themeMetrics().floating_Inset
-        let top        = .stripInset() + inset
+        let inset      = .presenting ? 0.0 : .themeMetrics().floating_Inset
+        let top        = .presenting ? 0.0 : .stripInset() + inset
         let area       = .clientRect()
         let roomWidth  = Math.max(area.width - 2 * inset, 1)
         let roomHeight = Math.max(area.height - top - inset, 1)
@@ -414,6 +476,27 @@ private impl Panel
         if key.kind != .Pressed
         {
             return false
+        }
+
+        if key.modifiers == (.Control | .Shift) and key.key == .P and not .drawingMode
+        {
+            .sendCommandEvent("scope.pptx.presentation")
+            return true
+        }
+
+        // A slide show also turns with the keys of a remote control and of any slide program.
+        if .presenting and key.modifiers == .None
+        {
+            switch key.key
+            {
+            case .Right, .Down, .PageDown, .Space, .Return: .steps.turn(1)
+            case .Left, .Up, .PageUp, .Back:                .steps.turn(-1)
+            case .Home:                                     .sendCommandEvent("scope.pptx.first")
+            case .End:                                      .sendCommandEvent("scope.pptx.last")
+            default:                                        return false
+            }
+
+            return true
         }
 
         let direction = Viewer.pageKeyDirection(key)
@@ -456,6 +539,16 @@ private impl Panel
         if not .drawingMode
         {
             entries.add(texts().ui_ReadNotes, .Wrap, func|view = me|() { view.showNotes() }, checked: .notesMode, bindId: "scope.pptx.readNotes")
+            if let window = maybeViewerWindowFor(me)
+            {
+                let presenting = window.presents(me)
+                entries.add(presenting ? strings.ui_LeaveSlideShow : strings.ui_SlideShow,
+                            presenting ? .ExitFullScreen : .FullScreen,
+                            func|view = me|() { view.toggleSlideShow() },
+                            disabled: not presenting and (not .canStartSlideShow() or not window.canPresent(me)),
+                            defaultKey: {modifiers: .Control | .Shift, key: .P},
+                            bindId: "scope.pptx.presentation")
+            }
         }
     }
 
@@ -469,8 +562,19 @@ private impl Panel
             .drawingMode     = drawingMode
         }
 
-        let controls = host.createCommandGroup(Viewer.pageArrowsWidth(result.themeMetrics()))
+        let metrics  = result.themeMetrics()
+        let showRoom = drawingMode ? 0.0 : themeActionButtonSize(metrics) + metrics.action_Gap
+        let controls = host.createCommandGroup(Viewer.pageArrowsWidth(metrics) + showRoom)
         let readings = host.createInfoGroup(Viewer.PageReadoutWidth)
+        if not drawingMode
+        {
+            with result.slideShowButton = Viewer.createActionButton(controls, .FullScreen)
+            {
+                .dockStyle  = .Left
+                .sigPressed += func|view = result|(_) { view.sendCommandEvent("scope.pptx.presentation") }
+            }
+        }
+
         result.steps.bindCommands(result, "scope.pptx.previous", "scope.pptx.next", "scope.pptx.goToPage")
         result.slideLabel = result.steps.createReading(controls, readings, "scope.pptx.page", result.drawingMode ? .Page : .Slide, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSlide(index) })
 

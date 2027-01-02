@@ -705,7 +705,7 @@ private impl Panel
             return false
         }
 
-        maybeViewerWindowFor(me)?.retirePdfPresentation(me)
+        maybeViewerWindowFor(me)?.retirePresentation(me)
         if .pageExportTask.isPending()
         {
             .pageExportTask.cancel()
@@ -1268,11 +1268,11 @@ private impl Panel
                     bindId: "scope.pdf.rotateCounterClockwise")
         if let window = maybeViewerWindowFor(me)
         {
-            let presenting = window.presentsPdf(me)
+            let presenting = window.presents(me)
             entries.add(presenting ? strings.ui_LeavePresentation : strings.ui_Presentation,
                         presenting ? .ExitFullScreen : .FullScreen,
                         func|view = me|() { discard (maybeViewerWindowFor(view)?.togglePdfPresentation(view) orelse false) },
-                        disabled: not presenting and (not .pdfView.pageCount() or not window.canPresentPdf(me)),
+                        disabled: not presenting and (not .pdfView.pageCount() or not window.canPresent(me)),
                         defaultKey: {modifiers: .Control | .Shift, key: .P},
                         bindId: "scope.pdf.presentation")
         }

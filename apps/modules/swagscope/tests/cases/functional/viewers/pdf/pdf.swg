@@ -807,14 +807,14 @@ func recordPdfFailure(view: *Wnd, reason: string)
     let page    = pdf.pageIndex
 
     host.keyPress(.P, .Control | .Shift)
-    Swag.require(window.fullScreen and window.presentsPdf(view))
+    Swag.require(window.fullScreen and window.presents(view))
     Swag.require(pdf.pageLayout == .Single and pdf.zoomMode == .FitPage and pdf.pageIndex == page)
     host.keyPress(.Right)
     Swag.require(pdf.pageIndex == page + 1)
     window.sendCommandEvent(ViewerCommands.Dismiss)
 
     let restored = pdf.readingPosition()
-    Swag.require(not window.fullScreen and not window.presentsPdf(view) and pdf.pageLayout == .Continuous)
+    Swag.require(not window.fullScreen and not window.presents(view) and pdf.pageLayout == .Continuous)
     Swag.require(restored.pageIndex == reading.pageIndex and Math.abs(restored.point.y - reading.point.y) < 1)
     Swag.require(restored.zoomMode == .Free and restored.zoom == 1.5)
 
@@ -822,12 +822,12 @@ func recordPdfFailure(view: *Wnd, reason: string)
     window.setFullScreen(true)
     Swag.require(window.togglePdfPresentation(view))
     window.sendCommandEvent(ViewerCommands.FullScreen)
-    Swag.require(window.fullScreen and not window.presentsPdf(view) and pdf.pageLayout == .Continuous)
+    Swag.require(window.fullScreen and not window.presents(view) and pdf.pageLayout == .Continuous)
     window.setFullScreen(false)
 
     Swag.require(window.togglePdfPresentation(view))
     window.sendCommandEvent(ViewerCommands.Close)
-    Swag.require(not window.fullScreen and not window.endPdfPresentation())
+    Swag.require(not window.fullScreen and not window.endPresentation())
 }
 
 // Switching tabs ends presentation before the workspace captures the document's reading state.
@@ -847,10 +847,10 @@ func recordPdfFailure(view: *Wnd, reason: string)
     Swag.require(reading.pageIndex == 0 and Math.abs(reading.gapOffset - 7) < 0.01)
 
     Swag.require(window.togglePdfPresentation(view))
-    Swag.require(window.fullScreen and window.presentsPdf(view))
+    Swag.require(window.fullScreen and window.presents(view))
     view.pdfView.nextPage()
     workspace.newTab()
-    Swag.require(not window.fullScreen and not window.endPdfPresentation())
+    Swag.require(not window.fullScreen and not window.endPresentation())
 
     workspace.selectScene(0)
     let reopened = workspace.activeDocument()

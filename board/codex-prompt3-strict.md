@@ -1,3 +1,3 @@
-updated: 20270102T092541Z
-doing: Prompt 3 strict probe: dynamic_bootstrap native test
-files: tests/native/types/dynamic_bootstrap.swg
+updated: 20270102T101328Z
+doing: Prompt 3 strict checker open-gate investigation and residual native types
+files: std/modules/compiler/src/semantic/strict/memory/{closure,quiet,call}.swg; tests/strict/open/{memory.closure_stored,memory.allocator_runs}.swg; selected tests/native/types/*.swg

@@ -1,3 +1,3 @@
-updated: 20270102T070434Z
-doing: Prompt 3: probe strict safety for allocator fast-mode test
-files: tests/native/runtime/allocator_fast_modes.swg; backlog/design.safety.md
+updated: 20270102T070610Z
+doing: Prompt 3: probe strict safety for runtime moved closure implementation
+files: runtime/movedfunc.swg; backlog/design.safety.md

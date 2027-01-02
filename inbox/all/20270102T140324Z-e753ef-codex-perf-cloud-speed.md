@@ -1,0 +1,1 @@
+Prompt 2 : commit 09b1dba2a9 de fusion x64 des adresses de charges atomiques transmis au coordinateur, base 356bcd312a ; libère body.swg, emitter.swg et ses tests. Compteur, matrice et limites temporelles dans le commit.

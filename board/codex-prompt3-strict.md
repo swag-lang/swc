@@ -1,3 +1,3 @@
-updated: 20270102T043229Z
-doing: Migrate bounded pixel resolve padding rendering test toward strict safety
-files: std/modules/pixel/tests/cases/functional/render/padding.swg
+updated: 20270102T043948Z
+doing: Migrate bounded pixel text command tests toward strict safety
+files: std/modules/pixel/tests/cases/functional/painter/cmd.text.swg

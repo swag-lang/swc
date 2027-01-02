@@ -1,3 +1,3 @@
-updated: 20270102T143638Z
-doing: Prompt 3 strict: migrate optimizer negated lhs tests
-files: tests/native/optimizer/negated_lhs.swg
+updated: 20270102T143657Z
+doing: Prompt 3 strict: migrate optimizer order select tests
+files: tests/native/optimizer/order_selects.swg

@@ -1,3 +1,3 @@
-updated: 20270102T104741Z
-doing: Prompt 3: local SIMD frame optimizer StrictSafety batch
-files: tests/native/optimizer/promoted_chunk_frame_base.swg
+updated: 20270102T104759Z
+doing: Prompt 3: bounded memory update optimizer StrictSafety batch
+files: tests/native/optimizer/memory_update_loops.swg

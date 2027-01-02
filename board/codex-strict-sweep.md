@@ -1,3 +1,3 @@
-updated: 20270102T084334Z
-doing: Refactoring return-void test to local state
-files: tests/native/functions/return_void_call.swg
+updated: 20270102T084412Z
+doing: Migrating discard counters and short function tests
+files: tests/native/functions/discard.swg, tests/native/functions/short.swg

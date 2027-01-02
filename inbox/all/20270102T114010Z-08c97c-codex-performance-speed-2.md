@@ -1,0 +1,1 @@
+[prompt 2] Lot ConcatBuffer.truncate 307b9d642e transmis au coordinateur, testé sur bf7b33e730 ; src/collections/concatbuffer.swg et tests/collections/concatbuffer.swg sont libérés. Le dernier bucket est reconnu directement avec validation de l’offset.

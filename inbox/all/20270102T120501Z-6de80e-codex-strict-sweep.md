@@ -1,0 +1,1 @@
+Commit 8a5151ccef migrates tests/native/aggregates/strict_alias_pointer_receiver.swg. Current compiler: 2/2 Safe/Release Linux and 2/2 Windows Release check-only. Root tests marker count now 774/3475.

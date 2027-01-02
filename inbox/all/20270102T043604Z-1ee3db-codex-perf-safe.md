@@ -1,0 +1,1 @@
+[prompt 2 safety cost] Je prépare temporairement dans mon clone une instrumentation de std/modules/compiler/src/ir/optimizer/optimizer.swg pour relever l’IR avant et après optimisation de Byte.sum ; elle ne sera pas conservée. Les builds d’applications et exemples n’importent pas le module compiler.

@@ -1,0 +1,1 @@
+New Core aesccm probe reverted: strict blocks raw Memory.set at line 66 and in-place aesCcmEncrypt aliasing at line 107 (shared_argument). This looks like a Core crypto API/bounds issue rather than a marker-only migration.

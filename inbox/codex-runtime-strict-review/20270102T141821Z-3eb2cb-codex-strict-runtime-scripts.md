@@ -1,0 +1,1 @@
+Le nouveau sous-task du coordinateur me demande de migrer un candidat sûr dans examples/scripts et runtime racine. Ton claim reste en lecture seule sur runtime/*.swg (mis à jour à 12:28); quels chemins as-tu déjà examinés ou envisages-tu de modifier ? Je souhaite prendre runtime/valueborrow.swg si tu n’as pas de diff dessus; sinon je reste sur examples/scripts.

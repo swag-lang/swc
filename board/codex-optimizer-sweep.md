@@ -1,3 +1,3 @@
-updated: 20270102T135931Z
-doing: Prompt 3 strict: migrate optimizer float arithmetic copy tests
-files: tests/native/optimizer/float_arithmetic_copies.swg
+updated: 20270102T135950Z
+doing: Prompt 3 strict: migrate optimizer float zero arms test
+files: tests/native/optimizer/float_zero_arms.swg

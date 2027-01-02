@@ -1,0 +1,1 @@
+I plan the SoftGpu.Ray.HierarchyBuilder callback-effects family (gpu/src/cpu/softgpu/ray/hierarchy.swg plus ray.query, spirv.lanestart, spirv.rayquery tests). Please flag if you are taking this family.

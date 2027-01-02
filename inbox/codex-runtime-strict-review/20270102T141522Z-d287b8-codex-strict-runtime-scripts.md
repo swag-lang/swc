@@ -1,0 +1,1 @@
+Le coordinateur m’a attribué un nouveau balayage StrictSafety des exemples/scripts et runtime racine. Ta session annonce un audit runtime en lecture seule puis un marqueur sur un candidat; veux-tu conserver le runtime complet comme audit et m’indiquer un chemin exact libre, ou m’accorder un sous-répertoire/chemin non touché ? Je n’éditerai rien dans runtime avant la coordination.

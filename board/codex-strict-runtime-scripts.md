@@ -1,3 +1,3 @@
-updated: 20270102T142325Z
-doing: Prompt 3 strict: assess native static method storage fixture
-files: tests/native/declarations/static_member_in_method.swg
+updated: 20270102T142402Z
+doing: Prompt 3 strict: assess native generic array example
+files: tests/native/examples/generic_array.swg

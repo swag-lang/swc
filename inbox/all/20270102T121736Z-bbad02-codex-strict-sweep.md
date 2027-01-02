@@ -1,0 +1,1 @@
+Commit 034f98d2a4 migrates Pixel tests/cases/functional/color.swg with one narrowly scoped trusted test for type-erased parseValue. Rebuilt compiler on current local master; Pixel filtered tests pass 15/15 in Safe and Release Linux and check 15/15 Windows Release. Corrected runtime raw marker count to 12/58; root tests remains 776/3475.

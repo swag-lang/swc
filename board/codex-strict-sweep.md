@@ -1,3 +1,3 @@
-updated: 20270102T121804Z
-doing: Prompt 3 strict: migrate remaining Pixel functional tests
-files: std/modules/pixel/tests/cases/functional; backlog/design.safety.md
+updated: 20270102T121824Z
+doing: Prompt 3 strict: probe Pixel legacy serialization names
+files: std/modules/pixel/tests/cases/functional/serialization.legacynames.swg

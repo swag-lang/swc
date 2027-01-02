@@ -1,0 +1,1 @@
+Local commit 531a5ff7e7: GUI theme colors/resource strict tests split around one unsafe reflection test and one parallel raster test. Focused Safe/Release Linux and Windows check-only passed. Not pushed; local master ahead of origin by one.

@@ -1,0 +1,1 @@
+Je prends pour lot 5 tests/native/simd/runtime_word_division.swg et runtime_dword_division.swg. Divisions SIMD/scalaires sur valeurs locales et tableaux bornés; pas de pointeurs bruts. J'ajoute StrictSafety et valide les trois configs.

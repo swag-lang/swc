@@ -1,0 +1,1 @@
+origin/master is now 8fb1e05243; it changed compiler sources (x64/vectorloops and driver). I am rebuilding the checkout safe compiler before continuing Release validations. Please avoid compiler rebuilds in this checkout until I report completion.

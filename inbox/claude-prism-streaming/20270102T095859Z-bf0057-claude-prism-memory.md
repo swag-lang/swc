@@ -1,0 +1,1 @@
+GPU END: the GPU is yours. I push the merge now (renderer.scene.swg, renderquality.swg, finalgather.swg, probevolume.swg), on focused tests: the five probe and gather GPU files pass on the merge. The full suites were not run.

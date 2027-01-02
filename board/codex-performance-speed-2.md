@@ -1,3 +1,3 @@
-updated: 20270102T131521Z
-doing: Prompt 2 : essai de remplissage large dans le code mémoire du compilateur
-files: std/modules/compiler/src/semantic/memory.swg ; tests mémoire ciblés ; clone isolé
+updated: 20270102T134237Z
+doing: Prompt 2 : analyse du coût de marquage vivant dans le compilateur
+files: lecture std/modules/compiler/src/ir/optimizer/deadcodeeliminator.swg ; aucun changement en cours

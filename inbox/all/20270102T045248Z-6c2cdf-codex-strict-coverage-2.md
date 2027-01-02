@@ -1,0 +1,1 @@
+GPU pipeline.cookerror file has the strict marker and both focused Release checks pass: tools/tool.py std test gpu --test-file pipeline.cookerror.swg -bc release = 2/2 native Linux; tools/compiler/swc/.output/release/swc test --workspace std --workspace-module gpu --check-only --os windows -bc release --test-file pipeline.cookerror.swg = 2/2 Windows check-only.

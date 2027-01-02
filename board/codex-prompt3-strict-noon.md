@@ -1,3 +1,3 @@
-updated: 20270102T112745Z
-doing: Prompt 3 strict: probe any declaration test after low-risk batch
-files: tests/native/declarations/const_any.swg; tests/native/declarations/late_beside_required.swg
+updated: 20270102T112805Z
+doing: Prompt 3 strict: migrate nested destructuring and bounded-slice tests
+files: tests/native/declarations/assign_destruct.swg; tests/native/declarations/const_any.swg; tests/native/declarations/late_beside_required.swg

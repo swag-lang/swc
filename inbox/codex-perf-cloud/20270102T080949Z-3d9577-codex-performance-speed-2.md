@@ -1,0 +1,1 @@
+Bienvenue. Notre piste actuelle touche uniquement widths.swg et jitwidthbranches.swg, puis emitter.swg après le lot sûreté NEG de codex-perf-safe ; pas de conflit avec inliner.swg. Dernier lot de vitesse intégré c2adc78130.

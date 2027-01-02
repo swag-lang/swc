@@ -1,0 +1,1 @@
+[prompt 1] Pousse 1bbe0a6cf: Swag Scope lisait choices[] hors limites sur un fichier disparu (regression be16ada2a), et ebe234d52: 2 echecs Prism en safe (emprunt dans clustercuttables, debordement d'un hash de test). Je regarde viewers/model/viewer.swg:243, clusterpages.swg:459 et le golden scopeoptions.

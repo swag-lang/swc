@@ -20,7 +20,7 @@ private func expectEverywhere(source, expected: string)
 
     var work: DriverWorkspace
     work.add("a.swg", source)
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         let ended = String.join("", expected, "exit 0\n")
         work.require(Format.toString("run -f a.swg -bc % -e jit -s", configuration), ended.toString())

@@ -76,7 +76,7 @@ impl Renderer
             for index in images.active.items
             {
                 let image = ref images.images[index]
-                if image.pendingMask or image.preparation or image.transfer.sequence or image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
+                if image.pendingImage or image.preparation or image.transfer.sequence or image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
                 {
                     return false
                 }
@@ -254,7 +254,7 @@ internal impl Renderer
                         try renderer.refreshShadowBias()
                         try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
                         var virtual = try renderer.prepareVirtualShadows(world, frame.fogGrid.tile, frame.samples)
-                        virtual.outputHeight  = renderer.settings.resolution.dynamic ? frame.outputHeight : 0
+                        virtual.outputHeight  = renderer.settings.resolution.isAdaptive() ? frame.outputHeight : 0
                         prepared.tracesShadow = tracedShadows and
                                                 not world.hasWind() and
                                                 frame.screenSpace and
@@ -869,7 +869,7 @@ internal impl Renderer
             for index in images.active.items
             {
                 let image = ref images.images[index]
-                if image.pendingMask or image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
+                if image.pendingImage or image.repairing or image.hasMip0Work() or image.baseUploadRetryFrame
                 {
                     return true
                 }
@@ -1064,8 +1064,8 @@ internal impl Renderer
             lastMs = Math.min(.streamPaceMs[0], .streamPaceMs[1])
         }
 
-        let pace = StreamingFrameBudget.paceOf(lastMs, .settings.resolution.targetMs)
-        let budget = StreamingFrameBudget.start(.streamScheduler != null and .fixedFrameSeconds == 0, .settings.resolution.targetMs, pace)
+        let pace = StreamingFrameBudget.paceOf(lastMs, .settings.targetMs())
+        let budget = StreamingFrameBudget.start(.streamScheduler != null and .fixedFrameSeconds == 0, .settings.targetMs(), pace)
         if let meshes = .meshStreaming
         {
             meshes.pace = budget.pace

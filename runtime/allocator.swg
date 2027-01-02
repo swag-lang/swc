@@ -41,7 +41,7 @@ private const AllocatorHasDiagnostics = #hastag("Swag.AllocatorDiagnostics")
 //     for the life of the allocator: electric mode trades address space for detection.
 //
 // Allocator checks, including compiler-inserted guards, use the early 'Swag.AllocatorSafety' tag.
-// Diagnostic modes need 'Swag.AllocatorDiagnostics'. Both tags are present in devmode and release-safe.
+// Diagnostic modes need 'Swag.AllocatorDiagnostics'. Both tags are present in safe.
 // Use '--tag' to enable either capability in release and '=false' to disable either default tag;
 // module setup cannot change the selection.
 

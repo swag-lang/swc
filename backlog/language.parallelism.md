@@ -74,7 +74,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 - Semantic tests accept safe transfers and partitions and reject hidden aliases, cross-module
   global writes, escaped borrows, incompatible callable effects, and wrong-executor destruction.
-  A guarantee that only a warning or a devmode guard enforces is not the guarantee.
+  A guarantee that only a warning or a safe guard enforces is not the guarantee.
 - A runtime-only consumer declares and uses the concurrency types without importing Core, and a
   sequential program starts no execution resource it never asked for.
 - Native and JIT lifecycle tests cover every exit after capture, including failed admission before
@@ -192,7 +192,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 - Tags: #feature #design #safety #concurrency
 - Evidence: language.parallelism.015 tracks two accepted program shapes: two partitions writing the same element, and a captured pointer whose
-  pointee is mutated elsewhere. Neither is caught at run time either. The `devmode` configuration
+  pointee is mutated elsewhere. Neither is caught at run time either. The `safe` configuration
   checks allocation lifetime and bounds, and the sanity pass reasons inside one function's flow,
   but no configuration records happens-before edges between threads. A race in a partitioned loop
   therefore surfaces as an occasional wrong pixel or an intermittent crash somewhere unrelated,

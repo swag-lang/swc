@@ -251,10 +251,16 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     Swag.require(view.colorLutSet and view.colorLut.size == 0)
 
     requireError(try catalog.run("main", "prism.view.render.set", ["quality:", "Reference", "render.toneMapper:", "Clamp"]))
+    requireError(try catalog.run("main", "prism.view.render.set", ["groups.shadows:", "Low", "render.toneMapper:", "Clamp"]))
     Swag.require(options.options.render.toneMapper == .Aces and changes == 1)
 
+    expect catalog.run("main", "prism.view.render.set", ["groups.shadows:", "Low", "groups.reflections:", "UltraHigh"])
+    Swag.require(not options.options.render.shadows.enabled and options.options.render.tracedReflections.samples == 5)
+    Swag.require(options.options.render.toneMapper == .Aces and changes == 2)
+
     expect catalog.run("main", "prism.view.render.set", ["quality:", "Reference"])
-    Swag.require(options.options.quality == .Reference and changes == 2)
+    Swag.require(options.options.quality == .Reference and not options.options.groups.isCustom() and changes == 3)
+    requireError(try catalog.run("main", "prism.view.render.set", ["groups.shadows:", "Low"]))
 }
 
 // The camera, the scene and the animation of the host are read and driven by command, each as far

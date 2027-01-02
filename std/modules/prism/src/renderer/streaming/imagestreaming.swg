@@ -200,8 +200,8 @@ internal struct StreamedImage
     offset:       u64     // Offset of the encoded image within the file.
     size:         u64     // Bytes of the file.
     ktx2:         bool
-    decodedMask:  bool     // Temporary cook of an authored image, not a reloadable file stream.
-    pendingMask:  maybe *DecodedMaskCook     // Source retained while cook memory is unavailable.
+    decodedImage: bool     // Temporary cook of an authored image, not a reloadable file stream.
+    pendingImage: maybe *DecodedImageCook     // Source retained while cook memory is unavailable.
     priority:     f32 = 1     // Priority the caller gave, one by default; zero pauses.
     stage:        StreamedStage
     opacityUse:   bool     // A dedicated mask determines which surfaces are visible behind this one.
@@ -536,9 +536,9 @@ internal impl ImageStreaming
         where ends any ImagePlanner.cancelled
     {
         image.baseUploadRetryFrame = 0
-        if let source = image.pendingMask
+        if let source = image.pendingImage
         {
-            image.pendingMask = null
+            image.pendingImage = null
             Memory.delete(source)
             reportViewCook(.activity, .Textures, .Dropped, generation: .cookGeneration)
         }
@@ -565,15 +565,15 @@ internal impl ImageStreaming
 
     // The source is owned by the request after admission. The workspace remains
     // charged through delivery, while a shared scene needs no pixel snapshot.
-    mtd queueDecodedMask(image: *StreamedImage, owned: *DecodedMaskCook, memory: Shared!{Cook.MemoryCharge})
+    mtd queueDecodedImage(image: *StreamedImage, owned: *DecodedImageCook, memory: Shared!{Cook.MemoryCharge})
     {
         let activity = .activity
         let generation = .cookGeneration
         owned.memory.getMutable()?.setIdle(false)
-        image.pendingMask = null
+        image.pendingImage = null
         image.stage = .Whole
         image.whole = .loader.request({priority: ImageStreaming.TailPriority, cookMemory: memory,
-            profileAsset: image.profileName, profileType: .Texture, profileStage: "Cook decoded mask texture",
+            profileAsset: image.profileName, profileType: .Texture, profileStage: "Cook decoded texture",
             skipped: func|owned, activity, generation|(failure: Streaming.RequestFailureKind)
             {
                 Memory.delete(owned)
@@ -589,7 +589,8 @@ internal impl ImageStreaming
                 reportViewActivity(activity, .Textures, generation: generation)
                 reportViewCook(activity, .Textures, .Started, generation: generation)
                 defer #fail reportTextureCookFailure(context, activity, generation)
-                var cook = TextureCook.create(false, .Rgba8, linearLight: true)
+                var cook = TextureCook.create(false, .Rgba8, linearLight: owned.color and not owned.data)
+                cook.splitColor = owned.color and owned.data
                 cook.maskCutoffs = owned.cutoffs
                 let source = owned.scene.hasValue() ? ref owned.scene.get()!.images[owned.index] : ref owned.image
                 var cooked = catch cook.cook(deref source, context: context) as error
@@ -603,7 +604,8 @@ internal impl ImageStreaming
                     return
                 }
 
-                let head = StreamedLevels{format: cooked.format, width: cooked.width, height: cooked.height, levels: cast(u32, cooked.levels.count)}
+                let head = StreamedLevels{format: cooked.format, width: cooked.width, height: cooked.height,
+                                          levels: cast(u32, cooked.levels.count), colorFirst: cooked.colorFirst}
                 var bytes = cast(u64, #sizeof(StreamedLevels))
                 for level in cooked.levels
                 {
@@ -1516,7 +1518,7 @@ impl Renderer
     mtd setImageStreamingActive(index: u32, active: bool)
     {
         let streaming = .imageStreaming
-        if not streaming or index >= streaming.images.count or streaming.images[index].decodedMask
+        if not streaming or index >= streaming.images.count or streaming.images[index].decodedImage
         {
             return
         }
@@ -1646,11 +1648,11 @@ internal impl Renderer
         streaming.account(image)
     }
 
-    // Starts file-backed images and pending decoded masks with a one-texel neutral texture.
+    // Starts file-backed images and pending decoded images with a one-texel neutral texture.
     // Materials keep the same shader key when the image arrives.
     mtd startStreaming(scene: *const Scene, uses: [..] const ImageUsage, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0,
                        backing: maybe Streaming.ISource = null, texelScales: [..] const ([4] f32) = [],
-                       decodedMasks: [..] maybe *DecodedMaskCook = []) fail
+                       decodedImages: [..] maybe *DecodedImageCook = []) fail
     {
         .imageStreaming?.invalidatePlan()
         var stamps: Cook.SourceStampRequests
@@ -1659,14 +1661,14 @@ internal impl Renderer
             .ensureImageStreaming().add(imageFirst + cast(u32, index), file, uses[index], .streamOnUpload, backing, ref stamps)
         }
 
-        for ref pending, index in decodedMasks
+        for ref pending, index in decodedImages
         {
             let source = deref pending
             if not source
             {
                 continue
             }
-            let owned: *DecodedMaskCook = source
+            let owned: *DecodedImageCook = source
 
             let streaming = .ensureImageStreaming()
             let imageIndex = imageFirst + cast(u32, index)
@@ -1677,9 +1679,10 @@ internal impl Renderer
 
             let image = ref streaming.images[imageIndex]
             image.stage = .WaitingCook
-            image.decodedMask = true
-            image.pendingMask = owned
-            image.colorUse = true
+            image.decodedImage = true
+            image.pendingImage = owned
+            image.colorUse = owned.color
+            image.dataUse = owned.data
             image.retriedRead = true
             image.profileName = Format.toString("Texture %", imageIndex)
             streaming.imageCount += 1
@@ -1912,7 +1915,7 @@ internal impl Renderer
             image.stage     = image.retryBytes ? .WaitingCook : .Complete
             streaming.account(image)
             streaming.changes += 1
-            if image.decodedMask and image.stage == .Complete
+            if image.decodedImage and image.stage == .Complete
             {
                 // This was an authored image before the cook: once published it is
                 // fixed scene storage, not a stream that can be paused or reloaded.

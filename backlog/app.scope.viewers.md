@@ -556,14 +556,14 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
   - `navigation.swg:45`, `viewer.swg:127` (the same early image) and `viewer.swg:325` (limit of 10 s). Supposed.
 - Evidence: a patch, `viewers024.patch`, is not on master; the user has the file. It waits until `collectedFrame` goes past
   the `requestedFrame` noted before painting, and replaces the short limits by one of 180 s that only ends a test that
-  hangs. With it, 15 runs of 15 were good, and all the tests of `swagscope` passed on b49ca94cdc in release, and in devmode
-  without the goldens. The tests that ask for Vulkan did not run with it in devmode, where 3 failed before.
+  hangs. With it, 15 runs of 15 were good, and all the tests of `swagscope` passed on b49ca94cdc in release, and in safe
+  without the goldens. The tests that ask for Vulkan did not run with it in safe, where 3 failed before.
 - Evidence: the same kind of limits remains in `reopenmodelwithprismdefaults.swg` (30 s), `multiview/retirement.swg:9` (5 s)
   and `closelongfolderplaylist.swg` (30 s a stage, where one took 49 s).
 - Evidence: `viewers024.patch` was not in the repository; the same waits are written. The short limits are now
   `Threading.waitUntil`, and `showModelFrame` and `awaitRequestedFrame` wait for a frame asked for after the change.
 - Evidence: the tests tagged `integration.renderer.vulkan` were not run.
-- Next: apply the patch or write the same waits, then run these tests in devmode too.
+- Next: apply the patch or write the same waits, then run these tests in safe too.
 - Done when: the tests tagged `integration.renderer.vulkan` pass in both configurations beside four other heavy programs.
 
 ### app.scope.viewers.025 — One Wingdings mapping for all office viewers

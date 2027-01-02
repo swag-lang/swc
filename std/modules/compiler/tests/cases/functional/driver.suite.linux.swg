@@ -45,7 +45,7 @@ private const Names = """
     #global public
     func moduleValue()->s32 => 41
     const Level = #run (unwrap Swag.compiler().getBuildCfg()).backend.optimLevel
-    #assert(Level == (#cfg == "devmode" ? Swag.Build.BackendOptimLevel.O1 : Swag.Build.BackendOptimLevel.O2))
+    #assert(Level == Swag.Build.BackendOptimLevel.O2)
 
     #test
     {
@@ -91,7 +91,7 @@ private func requireSuite(source, options, expected: string, loc = #callerlocati
 #test
 {
     requireSuite(Names, "-bc release -e native", "suite ok: 1 passed")
-    requireSuite(Names, "-bc devmode -e native", "suite ok: 1 passed")
-    requireSuite(Names, "-bc release-safe -e native", "suite ok: 1 passed")
-    requireSuite(Names, "-bc release-safe -e jit", "suite ok: 1 passed")
+    requireSuite(Names, "-bc safe -e native", "suite ok: 1 passed")
+    requireSuite(Names, "-bc safe -e native", "suite ok: 1 passed")
+    requireSuite(Names, "-bc safe -e jit", "suite ok: 1 passed")
 }

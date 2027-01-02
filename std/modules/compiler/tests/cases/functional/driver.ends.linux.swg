@@ -177,7 +177,7 @@ const Loader = #raw """
 {
     var work: DriverWorkspace
     work.add("loaded.swg", Loaded)
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         work.require(Format.toString("build -f loaded.swg -ak shared-library -od lib -bc % -s", configuration), "exit 0\n")
         var source = String.from(Loader)
@@ -256,7 +256,7 @@ const Loader = #raw """
         }
 
         """)
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         work.require(Format.toString("run -f engine.swgs -e native -od out -bc % -s", configuration), "main exit 0\n")
         let actual = work.run(Format.toString("run -f event.swgs -e native -od out -bc % -s", configuration))

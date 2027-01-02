@@ -10,7 +10,7 @@ To check the whole suite, run the following command on Linux after building the 
 python3 bench/codegen-benchmark/run.py --only verify
 ```
 
-This runs each kernel once in Swag `release` and `release-safe` and with every reference compiler
+This runs each kernel once in Swag `release` and `safe` and with every reference compiler
 on `PATH`. It exits with an error on a build or execution failure, missing output, or any difference
 in the checksum fields. Whitespace between fields can vary. Use `--kernels nbody,rays` for a subset.
 
@@ -116,7 +116,7 @@ Run from a Linux checkout, with a Release `swc`. This one command measures every
 python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5
 ```
 
-The `release-safe` column is the same Swag program with runtime safety, timed in the same run.
+The `safe` column is the same Swag program with runtime safety, timed in the same run.
 The runs of one kernel alternate between its builds, in an order reversed every other turn, so that a slow
 moment of the machine reaches all of them alike. Each time is the best run. The measurement stops if a
 build or run fails, output is missing, or any checksum field differs across builds or runs.
@@ -140,7 +140,7 @@ trace is written when the runner ends, including when a handled error stops it.
 The argument of `fib` is only known when the program runs, so no compiler can compute the result while it compiles.
 `swc` rewrites the recursion into a short computation, so its row no longer measures calls.
 
-The [75-program report](reports/swag-75.html) compares Release and Release-safe with the fastest reference for each program.
+The [75-program report](reports/swag-75.html) compares Release and Safe with the fastest reference for each program.
 
 The last results are in [reports/results.md](reports/results.md). Keep the host, compiler versions, CPU pinning and run count with any result you record. Absolute
 times change from host to host, and only the ratios carry over.

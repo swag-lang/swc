@@ -8,7 +8,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
 // Builds `source` in both configurations, and returns what each program prints.
 private func requirePrinted(source, expected: string, loc = #callerlocation)
 {
-    for config in ["devmode", "release"]
+    for config in ["safe", "release"]
     {
         var work: DriverWorkspace
         work.add("a.swg", source)
@@ -183,7 +183,7 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
     work.add("w/modules/app/src/a.swg", Program)
     for engine in ["jit", "native"]
     {
-        for config in ["devmode", "release"]
+        for config in ["safe", "release"]
         {
             let actual = work.run(Format.toString("run -w w -m app -od out -e % -bc %", engine, config))
             requirePart(actual, "started 21 21 122 21 121 23\n")
@@ -301,8 +301,8 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
     let release = work.run("test -w w -m app -bc release -od out")
     requirePart(release, "1 passed, 1 did not pass")
     requirePart(release, "app/src/a.swg:2:")
-    let devmode = work.run("test -w w -m app -od out")
-    requirePart(devmode, "lib/src/a.swg:1:")
+    let safe = work.run("test -w w -m app -od out")
+    requirePart(safe, "lib/src/a.swg:1:")
 }
 
 // Renaming either file leaves both values and the emitted global unchanged.

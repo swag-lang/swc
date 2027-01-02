@@ -11,7 +11,7 @@ using Core
     work.add("ok.swg", "#main { Swag.print(\"built\\n\") }\n")
     work.add("stop.swg", "#test\n{\n    Swag.require(false)\n}\n")
     let built = work.run("build -f ok.swg -od out")
-    requirePart(built, "command ok: build ok.swg, devmode\nexit 0\n")
+    requirePart(built, "command ok: build ok.swg, safe\nexit 0\n")
     let process = expect Env.runProcess(Path.combine(work.directory, "out/ok"))
     Swag.require(process.exitCode() == 0 and process.standardOutput() == "built\n")
 
@@ -136,18 +136,18 @@ using Core
 
     var work: DriverWorkspace
     work.add("file.swg", Program)
-    for configuration in ["devmode", "release-safe", "release"]
+    for configuration in ["safe", "release"]
     {
         let built = work.run(Format.toString("build -f file.swg -bc % -od out", configuration))
         requirePart(built, "exit 0\n")
         let process = expect Env.runProcess(Path.combine(work.directory, "out", "file"))
         Swag.require(process.exitCode() == 0)
         let output = process.standardOutput()
-        Swag.require(output == (configuration != "devmode" ? "true true true true true true 4.0 true 1.0\n" : "true true true true true true 0.0 true 0.0\n"), output)
+        Swag.require(output == "true true true true true true 4.0 true 1.0\n", output)
     }
 }
 
-// `release` and `release-safe` round a product and a sum once, except under `Swag.StrictFloat`, which the declarations
+// `release` and `safe` round a product and a sum once, except under `Swag.StrictFloat`, which the declarations
 // inside a function or a file inherit. An executable, `run` and what runs at compile time give the same numbers.
 #test
 {
@@ -197,11 +197,11 @@ using Core
     var work: DriverWorkspace
     work.add("free.swg", Functions)
     work.add("file.swg", String.join("\n", "#global #[Swag.StrictFloat]", Functions))
-    for configuration in ["devmode", "release-safe", "release"]
+    for configuration in ["safe", "release"]
     {
         for name in ["free", "file"]
         {
-            let expected = configuration != "devmode" and name == "free" ? "true true false false false false\n" : "false false false false false false\n"
+            let expected = name == "free" ? "true true false false false false\n" : "false false false false false false\n"
             work.require(Format.toString("run -f %.swg -s -bc %", name, configuration), Format.toString("%exit 0\n", expected))
             let built = work.run(Format.toString("build -f %.swg -bc % -od out", name, configuration))
             requirePart(built, "exit 0\n")
@@ -217,7 +217,7 @@ using Core
 {
     var work: DriverWorkspace
     work.add("n.swg", "#main { Swag.print(\"names\\n\") }\n")
-    for options in ["-bc release", "-bc release --debug", "-bc devmode", "-bc devmode --debug"]
+    for options in ["-bc release", "-bc release --debug", "-bc safe", "-bc safe --debug"]
     {
         let built = work.run(Format.toString("build -f n.swg -od out %", options))
         requirePart(built, "exit 0\n")
@@ -266,7 +266,7 @@ using Core
         func twice(value: s32) fail { discard try check(value) + try check(value) }
 
         """)
-    for config in ["devmode", "release"]
+    for config in ["safe", "release"]
     {
         let built = work.run(Format.toString("build -f a.swg -f b.swg -od out -bc %", config))
         requirePart(built, "exit 0\n")
@@ -341,7 +341,7 @@ using Core
     work.add("shift.swg", "#main\n{\n    var count = 3\n    count -= 6\n    Swag.print(1 << count)\n}\n")
     for name, i in ["count", "shift"]
     {
-        let built = work.run(Format.toString("build -f %.swg -bc devmode -od out", name))
+        let built = work.run(Format.toString("build -f %.swg -bc safe -od out", name))
         requirePart(built, "exit 0\n")
         let process  = expect Env.runProcess(Path.combine(work.directory, "out", name))
         let expected = i == 0 ? "loop count is negative" : "shift amount is negative or not below the bit width of the shifted value"

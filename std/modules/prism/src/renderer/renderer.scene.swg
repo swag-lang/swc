@@ -12,17 +12,19 @@ private struct SceneBindings
     dataTextures:   Array!{TextureHandle}
     dataEntries:    Array!{Descriptor}
     textureBytes:   u64
-    decodedMasks:   Array!{maybe *DecodedMaskCook}
+    decodedImages:  Array!{maybe *DecodedImageCook}
 }
 
 // Owns the decoded pixels until the streaming loader finishes or cancels the cook.
-internal struct DecodedMaskCook
+internal struct DecodedImageCook
 {
-    image: Pixel.Image                    // Snapshot when the caller does not share the scene.
-    scene: Shared!{Scene}                 // A view retains its scene without copying its pixels.
-    index: u32
+    image:   Pixel.Image                  // Snapshot when the caller does not share the scene.
+    scene:   Shared!{Scene}               // A view retains its scene without copying its pixels.
+    index:   u32
     cutoffs: MaskCutoffs
-    memory: Shared!{Cook.MemoryCharge}    // Charge for an owned snapshot, if any.
+    color:   bool
+    data:    bool
+    memory:  Shared!{Cook.MemoryCharge}    // Charge for an owned snapshot, if any.
 }
 
 // Authored geometry awaiting publication. The GPU buffers are complete. Only
@@ -85,11 +87,13 @@ impl Renderer
         try .uploadScene(scene, viewSettings)
     }
 
-    // Takes a scene and uploads it without copying the pixels of pending mask cooks.
+    // Takes a scene and uploads it without copying the pixels of pending image cooks.
     //
     // Extract a [[Prism.RenderWorld]] before moving `scene` here. The renderer keeps the
     // scene only while its background cooks need it. The scene is consumed even when
     // upload fails; a memory shortage can leave its cooks queued while frames continue.
+    // Decoded images needing mip chains use neutral textures until those chains are published.
+    // Compile-time execution has no workers and refuses scenes needing those cooks.
     // `viewSettings` has the same purpose as in [[Prism.Renderer.upload]].
     mtd uploadOwned(scene: #move Scene, viewSettings: [..] const RenderSettings = []) fail
     {
@@ -145,7 +149,7 @@ impl Renderer
         }
         defer
         {
-            for source in bindings.decodedMasks
+            for source in bindings.decodedImages
             {
                 Memory.delete(source)
             }
@@ -172,7 +176,7 @@ impl Renderer
         {
             let starting = .frameProfiler.beginJob("start scene streaming", profileParent)
             defer .frameProfiler.endJob(starting)
-            try .startStreaming(scene, uses.toSlice(), texelScales: geometry.texelScales.toSlice(), decodedMasks: bindings.decodedMasks.toSlice())
+            try .startStreaming(scene, uses.toSlice(), texelScales: geometry.texelScales.toSlice(), decodedImages: bindings.decodedImages.toSlice())
         }
         .bakedIrradianceTable.describe(me, scene)
         try .bakedLightVolume.upload(me, ref scene.bakedLightVolume)
@@ -1201,7 +1205,7 @@ private impl Renderer
         var result: #returntype
         defer #fail
         {
-            for source in result.decodedMasks
+            for source in result.decodedImages
             {
                 Memory.delete(source)
             }
@@ -1225,7 +1229,7 @@ private impl Renderer
         result.dataTextures.resize(scene.images.count)
         result.colorEntries.resize(scene.images.count)
         result.dataEntries.resize(scene.images.count)
-        result.decodedMasks.resize(scene.images.count)
+        result.decodedImages.resize(scene.images.count)
         for image, index in scene.images where (uses[index].color or uses[index].data) and image.width > 0
         {
             // A file-backed image is replaced by the streaming placeholder below.
@@ -1272,17 +1276,21 @@ private impl Renderer
 
             let cutoffs = uses[index].cookMaskCutoffs()
             let authoredLevels = index < scene.compressedImages.count and scene.compressedImages[index].levels != 0
-            if not cutoffs.isEmpty() and not authoredLevels and .cooking.textures and .cooking.onDemand
+            let maskCook = not cutoffs.isEmpty() and not authoredLevels and .cooking.textures and .cooking.onDemand
+            let ownedCook = sharedScene.hasValue()
+            if maskCook or ownedCook
             {
                 // Compile-time execution has no worker threads, so it cannot enqueue
                 // this cook without running it on the caller.
                 if Swag.jit()
                 {
-                    fail Errors.UnsupportedFormatError{"asynchronous mask cooking is unavailable during compile-time execution"}
+                    fail Errors.UnsupportedFormatError{"asynchronous image cooking is unavailable during compile-time execution"}
                 }
-                let source = Memory.new!{DecodedMaskCook}()
+                let source = Memory.new!{DecodedImageCook}()
                 defer #fail Memory.delete(source)
-                source.cutoffs = cutoffs
+                source.cutoffs = maskCook ? cutoffs : MaskCutoffs{}
+                source.color   = uses[index].color
+                source.data    = uses[index].data
                 if sharedScene.hasValue()
                 {
                     source.scene = sharedScene
@@ -1298,7 +1306,7 @@ private impl Renderer
                     source.memory.getMutable()!.setIdle(true)
                     source.image = image
                 }
-                result.decodedMasks[index] = source
+                result.decodedImages[index] = source
                 continue
             }
 

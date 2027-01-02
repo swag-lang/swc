@@ -32,7 +32,7 @@ private func runtimeDirectory()->String
     var work: DriverWorkspace
     let runtime = runtimeDirectory()
     Swag.require(Directory.exists(runtime), runtime.toString())
-    let checked = work.run(Format.toString("sema -d % -bc devmode", runtime))
+    let checked = work.run(Format.toString("sema -d % -bc safe", runtime))
     requirePart(checked, "sema ok: ")
     let fast = work.run(Format.toString("sema -d % -bc release", runtime))
     requirePart(fast, "sema ok: ")

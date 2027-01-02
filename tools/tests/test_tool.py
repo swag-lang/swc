@@ -20,7 +20,7 @@ class ToolTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         (self.root / 'tools').mkdir()
         (self.root / 'apps').mkdir()
-        for configuration in ('release', 'devmode'):
+        for configuration in ('release', 'safe'):
             directory = self.swc(configuration).parent
             directory.mkdir(parents=True)
             for name in ('swc', 'swc.exe'):
@@ -96,7 +96,7 @@ class ToolTests(unittest.TestCase):
         test.write_text('#[Swag.TestTag("golden")]\n#test {}\n')
         for suite, configuration, excludes_goldens in (
             ('functional', 'release', True), ('fast', 'release', True),
-            ('full', 'release', False), ('full', 'devmode', True),
+            ('full', 'release', False), ('full', 'safe', True),
         ):
             result = self.invoke(['coverage', '--suite', suite, '--configuration', configuration],
                                  windows=True, result=7)
@@ -107,16 +107,16 @@ class ToolTests(unittest.TestCase):
                 self.assertEqual(tool.option_value(stage.command, ('-bc',), None), configuration)
                 self.assertEqual('!golden' in stage.command, excludes_goldens)
 
-        self.invoke(['coverage', 'dm', '--suite', 'goldens', '--workspace', 'apps',
+        self.invoke(['coverage', 'safe', '--suite', 'goldens', '--workspace', 'apps',
                      '--test-file', test.name, '--workers', '2'], windows=True)
         stage, = self.stages
-        self.assertEqual(stage.command[0], str(self.swc('devmode', 'swc.exe')))
+        self.assertEqual(stage.command[0], str(self.swc('safe', 'swc.exe')))
         self.assertEqual(stage.name, 'apps-scope')
         self.assertEqual(tool.option_value(stage.command, ('--test-file',), None), test.name)
         self.assertEqual(tool.option_value(stage.command, ('-bc',), None), 'release')
         self.assertEqual(self.environment['SWAG_RUNTIME_THREADS'], '2')
         with self.assertRaisesRegex(ValueError, 'goldens suite needs'):
-            self.invoke(['coverage', '--suite', 'goldens', '--configuration', 'devmode'])
+            self.invoke(['coverage', '--suite', 'goldens', '--configuration', 'safe'])
 
     def test_coverage_parity_discovers_render_tests(self):
         case = self.root / 'std/modules/pixel/tests/cases/integration/parity.gpu.swg'
@@ -132,14 +132,14 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(self.environment['SWAG_PRISM_VALIDATION'], '1')
 
     def test_documentation_and_script_entry_points(self):
-        self.invoke(['docs', 'dm', '-bc', 'release'], windows=True)
+        self.invoke(['docs', 'safe', '-bc', 'release'], windows=True)
         linux, std, reference = self.stages
         self.assertEqual(tool.option_value(linux.command, ('--os',), None), 'linux')
         self.assertTrue(tool.option_value(std.command, ('--workspace',), '').endswith('std'))
         self.assertTrue(tool.option_value(reference.command, ('--workspace',), '').endswith('reference'))
         for stage in self.stages:
             self.assertIn('doc', stage.command)
-            self.assertEqual(stage.command[0], str(self.swc('devmode', 'swc.exe')))
+            self.assertEqual(stage.command[0], str(self.swc('safe', 'swc.exe')))
 
         source = self.root / 'examples/scripts/drawing.swgs'
         source.parent.mkdir(parents=True)
@@ -174,13 +174,13 @@ class ToolTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f'#[Swag.TestTag("{tag}")]\n#test {{}}\n', encoding='utf-8')
         for windows in (False, True):
-            self.assertEqual(self.invoke(['tests', 'dm', 'functional', '-bc', 'release'], windows=windows), 0)
+            self.assertEqual(self.invoke(['tests', 'safe', 'functional', '-bc', 'release'], windows=windows), 0)
             names = [stage.name for stage in self.stages]
             self.assertEqual(names[:11], ['lexer', 'errors-lexer', 'parser', 'errors-parser',
                                          'sema', 'errors-sema', 'jit', 'safety', 'sanity', 'native',
                                          'errors-native-owning'])
             self.assertEqual(names[-4:], list(tool.WORKSPACES))
-            self.assertEqual(self.stages[0].command[0], str(self.swc('devmode', 'swc.exe' if windows else 'swc')))
+            self.assertEqual(self.stages[0].command[0], str(self.swc('safe', 'swc.exe' if windows else 'swc')))
             for stage in self.stages[:-4]:
                 self.assertNotIn('--test-tag', stage.command)
             for stage in self.stages[-4:]:
@@ -209,9 +209,9 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(tool.option_value(stage.command, ('-bc',), ''), 'release')
             self.assertEqual(list(tool.option_values(stage.command, ('--test-tag',))), ['golden'])
         self.assertTrue(self.keep_going)
-        self.assertEqual(self.invoke(['goldens', 'dm', 'test'], windows=True, result=7), 1)
+        self.assertEqual(self.invoke(['goldens', 'safe', 'test'], windows=True, result=7), 1)
         self.assertEqual([stage.name for stage in self.stages], ['std-fixture', 'examples-fixture'])
-        self.assertEqual(self.stages[0].command[0], str(self.swc('devmode', 'swc.exe')))
+        self.assertEqual(self.stages[0].command[0], str(self.swc('safe', 'swc.exe')))
         self.assertTrue(self.keep_going)
 
         self.invoke(['tests', 'goldens', '--test-file', 'example.swg'])
@@ -219,7 +219,7 @@ class ToolTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'match the selected files'):
             self.invoke(['tests', 'goldens', '--test-file', 'absent.swg'])
         with self.assertRaisesRegex(ValueError, 'needs -bc release'):
-            self.invoke(['tests', 'goldens', '-bc', 'devmode'])
+            self.invoke(['tests', 'goldens', '-bc', 'safe'])
 
     def test_integrations_default_and_explicit_tags_are_host_specific(self):
         fixtures = (
@@ -335,16 +335,16 @@ class ToolTests(unittest.TestCase):
 
     def test_expected_error_sema_corpus_keeps_one_worker(self):
         for worker_option in (['--num-cores', '3'], ['-j', '2'], ['--num-cores=3']):
-            self.invoke(['unittests', 'dm', 'sema', '-bc', 'devmode', *worker_option])
+            self.invoke(['unittests', 'safe', 'sema', '-bc', 'safe', *worker_option])
             command = next(stage.command for stage in self.stages if stage.name == 'errors-sema')
             self.assertEqual(command.count('--num-cores'), 1)
             self.assertEqual(command[command.index('--num-cores') + 1], '1')
             self.assertNotIn('-j', command)
-            self.assertIn('devmode', command)
+            self.assertIn('safe', command)
 
     def test_workspace_dynamic_library_tracks_host_and_configuration(self):
         for windows in (False, True):
-            self.invoke(['unittests', 'dm', 'workspace', '-bc', 'release', '--num-cores', '1'], windows=windows)
+            self.invoke(['unittests', 'safe', 'workspace', '-bc', 'release', '--num-cores', '1'], windows=windows)
             build, package = self.stages[:2]
             consumer = next(stage for stage in self.stages if stage.name == 'workspace-runtime_context_dynamic_consumer')
             self.assertEqual(build.command[1], 'build')
@@ -369,21 +369,21 @@ class ToolTests(unittest.TestCase):
         self.invoke(['unittests', 'workspace'])
         build = self.stages[0]
         consumer = next(stage for stage in self.stages if stage.name == 'workspace-runtime_context_dynamic_consumer')
-        self.assertIn('release-safe', build.command)
+        self.assertIn('safe', build.command)
         library = next(arg for arg in consumer.command if arg.startswith('--run-arg=--dynamic-runtime-library='))
-        self.assertIn('release-safe', Path(library).parts)
+        self.assertIn('safe', Path(library).parts)
 
     def test_workers_and_explicit_runtime_override(self):
         for workers, expected in (('1', '1'), ('2', '2'), ('0', str(os.cpu_count() or 1)), ('8', '8')):
-            self.invoke(['apps', 'dm', 'test', '--num-cores', workers])
+            self.invoke(['apps', 'safe', 'test', '--num-cores', workers])
             self.assertEqual(self.environment['SWAG_RUNTIME_THREADS'], expected)
             self.assertIn('--run-arg=--compiler-workers=' + expected, self.stages[0].command)
-        self.invoke(['apps', 'dm', 'test', '--num-cores=1'], environment={'SWAG_RUNTIME_THREADS': '2'})
+        self.invoke(['apps', 'safe', 'test', '--num-cores=1'], environment={'SWAG_RUNTIME_THREADS': '2'})
         self.assertEqual(self.environment['SWAG_RUNTIME_THREADS'], '2')
         self.assertIn('--run-arg=--compiler-workers=1', self.stages[0].command)
 
     def test_named_application_does_not_receive_unrequested_runtime_arguments(self):
-        self.invoke(['apps', 'dm', 'test', 'swagscope', '--num-cores', '1'])
+        self.invoke(['apps', 'safe', 'test', 'swagscope', '--num-cores', '1'])
         command = self.stages[0].command
         self.assertIn('--no-test-jit', command)
         self.assertFalse(any(arg.startswith('--run-arg=--compiler') for arg in command))
@@ -392,7 +392,7 @@ class ToolTests(unittest.TestCase):
         self.invoke(['apps', 'test', 'swagscope'])
         command = self.stages[0].command
         self.assertEqual(command[command.index('--run-timeout') + 1], str(tool.WORKSPACE_TEST_TIMEOUT_SECONDS))
-        self.invoke(['std', 'dm', 'test', 'gui', '--run-timeout', '60'])
+        self.invoke(['std', 'safe', 'test', 'gui', '--run-timeout', '60'])
         command = self.stages[0].command
         self.assertEqual(command.count('--run-timeout'), 1)
         self.assertEqual(command[command.index('--run-timeout') + 1], '60')
@@ -400,12 +400,12 @@ class ToolTests(unittest.TestCase):
         self.assertNotIn('--run-timeout', self.stages[0].command)
 
     def test_standard_native_default_can_be_overridden(self):
-        self.invoke(['std', 'dm', 'test', 'pixel', '--test-jit', '--no-test-native', '--test-file', 'two words.swg'])
+        self.invoke(['std', 'safe', 'test', 'pixel', '--test-jit', '--no-test-native', '--test-file', 'two words.swg'])
         command = self.stages[0].command
         self.assertGreater(command.index('--test-jit'), command.index('--no-test-jit'))
         self.assertEqual(command[-1], 'two words.swg')
         self.assertIn('--artifact-kind', command)
-        self.invoke(['std', 'dm', 'build', 'pixel'])
+        self.invoke(['std', 'safe', 'build', 'pixel'])
         self.assertNotIn('--artifact-kind', self.stages[0].command)
         self.assertNotIn('--no-test-jit', self.stages[0].command)
         self.assertNotIn('SWAG_RUNTIME_THREADS', self.environment)

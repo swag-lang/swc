@@ -87,14 +87,13 @@ or extend.
 
 | Value | Intended use |
 |---|---|
-| 'devmode' | Faster compilation with runtime safety and static sanity checks |
 | 'release' | Optimized code, static sanity on, runtime safety and tracking off |
-| 'release-safe' | Default for scripts and modules: optimized code with static sanity and runtime safety checks |
+| 'safe' | Default for scripts and modules: optimized code with static sanity, runtime safety checks and error stack traces |
 
 Each configuration also asks for a backend optimization level, which
 '--optim-level' ('-O') overrides: '0' runs no backend optimization, '1' runs
 everything that costs no compilation time, and '2' also runs what does.
-'devmode' asks for '1'; 'release' and 'release-safe' ask for '2'.
+'safe' and 'release' both ask for '2'.
 
 No configuration emits debug information by default. Add '--debug' to a
 'test', 'build', or 'run' command when a debugger needs symbols, types,
@@ -105,7 +104,7 @@ dependency the program takes in is built with debug information too, and its
 symbols reach the program's own debug file. A debug build keeps what a debugger
 needs, such as a stack copy of each parameter, so it is a different program and
 lives beside the plain one instead of replacing it: its artifacts go under the
-configuration name followed by '-debug', as in 'devmode-debug'.
+configuration name followed by '-debug', as in 'safe-debug'.
 
 The target architecture currently exposed by '--arch' is 'x86_64'. Select the
 artifact with '--artifact-kind' ('-ak'): 'executable', 'shared-library',

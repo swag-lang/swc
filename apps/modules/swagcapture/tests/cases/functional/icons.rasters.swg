@@ -14,18 +14,11 @@ func checkCaptureRaster(cell: s32, bytes: [..] const u8)
     Swag.require(actual.width == expected.width and actual.height == expected.height)
     Swag.require(actual.byteCount == expected.byteCount)
 
-    // Both optimized presets can round raster coverage by one alpha unit.
-    #static if #cfg != "release" and #cfg != "release-safe"
+    // Fused floating-point code can round raster coverage by one alpha unit.
+    for i in actual.byteCount
     {
-        Swag.require(actual.pixels.toSlice() == expected.pixels.toSlice())
-    }
-    else
-    {
-        for i in actual.byteCount
-        {
-            let tolerance = i % 4 == 3 ? 1 : 0
-            Swag.require(Math.abs(cast(s32, actual.pixels[i]) - cast(s32, expected.pixels[i])) <= tolerance)
-        }
+        let tolerance = i % 4 == 3 ? 1 : 0
+        Swag.require(Math.abs(cast(s32, actual.pixels[i]) - cast(s32, expected.pixels[i])) <= tolerance)
     }
 }
 

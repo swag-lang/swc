@@ -13,7 +13,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   configurations. The open measurements of std.compiler.050 still include workloads over the design limits.
 - Next: profile the current compiler with the memory, threads, levels and values checks on the pilot and its
   dependencies. Use `build --show-checks` and count instructions on the same workloads in `release` and
-  `release-safe` once they can be built with the intended guarantee.
+  `safe` once they can be built with the intended guarantee.
 - Done when: [measures](../docs/design/safety/measures.md) records reproducible current results for semantic
   analysis, guards, annotations and correct programs refused. Each result meets the agreed design limit or
   the owner revises the design before opening the gate.
@@ -318,7 +318,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the 31 clauses of `gui` that named a list which no signature shows, such as `ends any FontCache.fonts`, are gone. With every source
   strict, this removes 201 errors of `gui` and 57 of `swagvault`. The strict checker asks for 139 other clauses of `gui` by no error, and they
   stay: many tell a real effect, as `me keeps view` of `Surface.setView`, which a handle or a field without a mark hides.
-- Evidence: the marks of the variables `tls` and of the levels of local locks named other values once `devmode` and `release-safe` had added
+- Evidence: the marks of the variables `tls` and of the levels of local locks named other values once `safe` and `safe` had added
   their guards, so that these builds refused right code and accepted wrong code (`threads.local_level.swg`, `memory.kept_by_global.swg`).
 - Evidence: an address that a global keeps ends when the object that it shows ends, whoever ends it: the function, a callee, or a clause `ends`
   that names the global (`memory.kept_by_global.swg`).
@@ -880,7 +880,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Tags: #test #safety #language #compiler
 - Evidence: `made_after_list` moved to the normal corpus. Its positive case and both adverse
-  variants pass on Linux and Windows in Release and Release Safe. The normal corpus passes
+  variants pass on Linux and Windows in Release and safe. The normal corpus passes
   471 sources and runs eight test bodies in both configurations on Linux.
 - Evidence: `given_count` moved to the normal corpus. The corpus passes 473 sources and
   eight test bodies in both Linux configurations, and the 13 standard modules pass semantic
@@ -890,14 +890,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the foreign-call fixture checks each ABI's result diagnostic. System V passes
   the two-word pair in registers and detects an undeclared source. Windows passes the pair by
   address and reports that the result could escape the caller's copy. Both targeted checks
-  pass in Release and Release Safe. The Linux corpus passes 475 sources and eight test bodies
+  pass in Release and safe. The Linux corpus passes 475 sources and eight test bodies
   in both configurations.
 - Evidence: rebuilding the Release compiler after the optimizer and runtime integrations
   gave two identical compiler binaries. With that compiler the 475-source normal corpus and
   its eight test bodies pass in both Release configurations. All 13 standard modules pass
   semantic analysis for Linux and Windows.
 - Evidence: the Windows session reports all 475 normal corpus sources passed natively at
-  `c9b41778d7` in Release, Release Safe and devmode, including the ABI-specific foreign-call
+  `c9b41778d7` in Release and safe, including the ABI-specific foreign-call
   diagnostics. The open fixtures are outside that corpus.
 - Evidence: nine fixtures remain in `tests/strict/open`. `borrowed_interface`, `list_own_bytes`,
   `tied_locals` and `two_lists` each have an unexpected refusal. `tree_views` adds 16 beside its
@@ -927,10 +927,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   calls in alternative branches. If a conditional copies those same bytes back into the
   result, it reports the same escaping view once at the call. The normal corpus exercises
   whole copies, returned local views and independent conditional paths.
-- Evidence: Release Safe borrow-guard cleanup can leave a no-op between an aggregate result call
+- Evidence: safe borrow-guard cleanup can leave a no-op between an aggregate result call
   and its jump. The duplicate-escape check follows the jump across those no-ops to the verified
   copy of the same result bytes. The ternary fixture reports the escaping view once, and its
-  companion still reports both independent local views. Release and Release Safe preserve those
+  companion still reports both independent local views. Release and safe preserve those
   verdicts on Linux and in Windows target checks.
 - Next: reduce the unexpected refusals in `tree_views` and the missing effects in `closure_stored` to
   focused cases. Move each fixture into the normal suite once its documented verdict holds, including
@@ -993,14 +993,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and wait effects.
 - Evidence: the Pixel transform sources and their dedicated fixtures are all strict. SmartCrop
   fixtures write each synthetic image through the bounded pixel callback and keep all six cases.
-  The full transform selection passes 50 tests natively in Release and Release Safe.
+  The full transform selection passes 50 tests natively in Release and safe.
 - Evidence: 58 TIFF fixtures and their directory helper are strict. The 90 TIFF tests run in
-  Release and Release Safe with four runtime workers. The LZW case launched from a pool remains
+  Release and safe with four runtime workers. The LZW case launched from a pool remains
   in `image.tiff.worker.swg`: it needs an effect for the worker waiting in the decoder and a
   proof that the caller may wait on the completion event before joining the group.
 - Evidence: the 22 compiler view-analysis fixtures are strict. The repeated-source test picks
   its failure message inside the failing branch and keeps both diagnostics paths. All cases
-  pass natively on Linux in Release and Release Safe and check on Windows.
+  pass natively on Linux in Release and safe and check on Windows.
 - Evidence: Pixel animation clears, composites, saves and restores rectangles in strict code.
   Snapshot writes use bounded rows and keep initialized capacity. The 94 reader, APNG, GIF
   and WebP cases pass natively in both Release configurations, including restore after a smaller
@@ -1069,8 +1069,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   transfer for the descriptor returned by acquisition and handed back at release.
 - Evidence: the compiler fact sets, region sets and mark table are strict. Operations that
   allocate or clear their backing arrays declare those effects. A rebuilt compiler passes
-  the 472-source corpus in Release and Release Safe. The mark table fixture also passes
-  natively in Release Safe and in Windows semantic analysis.
+  the 472-source corpus in Release and safe. The mark table fixture also passes
+  natively in safe and in Windows semantic analysis.
 - Evidence: test selection in the compiler is strict. It builds the listing in a scoped string
   before appending it to the caller's buffer, so filtering keeps the source entries live. The
   existing listing, selection and audit tests pass in both native Linux configurations.
@@ -1137,7 +1137,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: Vulkan result handling is strict. The result check accepts positive statuses
   and reports negative codes with the operation name. The entry-point check returns the supplied
   address or preserves the name of the missing command in the error. The loader, memory pressure
-  and mocked queue cases exercise these boundaries in native Release and Release Safe.
+  and mocked queue cases exercise these boundaries in native Release and safe.
 - Evidence: the compiler SPIR-V writer lowers individual instructions in strict code. Shader
   initialization and recursive control emission remain in `writer.control.swg`. The checker still
   refuses views held by the writer passes of sibling storage and needs precise effects through
@@ -1185,14 +1185,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: formatted SPIR-V rejections now retain their message through the error runtime,
   so a later parse cannot replace it. A strict regression holds two errors across a third parse.
   All three diagnostic texts and their error type match the baseline. The 269 native SoftGpu
-  fixtures pass in Release and Release Safe.
+  fixtures pass in Release and safe.
 - Evidence: all 54 SoftGpu functional case sources are strict. The 11 SPIR-V ray query tests
   use the strict shader helper with a bounded packed ray array. The geometry constructors
   in `helpers/softgpu/ray.swg` still need a function type that can declare effects at the
   hierarchy callback. The native SoftGpu suite retains all 269 tests in both configurations.
 - Evidence: the SoftGpu image test helper is strict. It passes scalar values to the mismatch
   diagnostics, including the reference alpha of an ASTC block. The fifty image fixtures cover the
-  helper in native Linux Release and Release Safe and check on the Windows target.
+  helper in native Linux Release and safe and check on the Windows target.
 - Waiting in GPU tests: the queue-family mocks need typed fake handles and bounded callback
   arrays. Their driver callback writes shared wait state, and the submitted waiter still needs
   a contract for its captured storage.
@@ -1202,7 +1202,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   first view only after successful initialization, and later calls keep the same loader.
 - Evidence: the `TweakFile` name and text lexer is strict. A dotted name borrows its original
   token, and a decoded text value owns its string. Reflective field assignment retains its
-  existing boundary. The 13 fixtures pass in native Linux Release and Release Safe and in
+  existing boundary. The 13 fixtures pass in native Linux Release and safe and in
   Windows semantic checks, with the same diagnostics for malformed string values.
 - Evidence: Snappy Frame chunk parsing, decoding and checksum validation use strict code.
   The tests cover compressed and stored chunks, concatenated frames and multi-chunk inputs.
@@ -1212,7 +1212,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   need result provenance for callbacks.
 - Evidence: the command argument parser builds list text and checks abbreviated numbers in
   strict code. The typed f32 conversion validates the same plain spellings as the reflected
-  conversion. Native Release and Release Safe preserve the command fixtures and the sampled
+  conversion. Native Release and safe preserve the command fixtures and the sampled
   numeric outputs in dot and comma cultures. Reflective field assignment still needs checking.
   `Commands.argumentsFromJson` remains unmarked: strict checking reports invalidated JSON reader
   views around `beginStruct`, `visitArray` and `skipValue`, a missing callback effect for the
@@ -1260,12 +1260,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   with a borrowed parent. The opaque handle itself still needs an ownership proof.
 - Evidence: Audio copies complete loop passes and fills prefetched or stored PCM through strict
   bounded slices. File-backed reads name the source window they may replace. The 55 fixtures
-  pass natively on Linux and check on Windows in Release and Release Safe. Codec dispatch and
+  pass natively on Linux and check on Windows in Release and safe. Codec dispatch and
   source opening stay in `voice.decode.swg`.
 - Evidence: fourteen ADPCM, Float64 and G.711 decoder fixtures are strict and read bounded
   sample views. Three unchanged no-sound playback cases still need a proof for the local
   SoundFile that the global driver keeps. All 17 tests pass natively on Linux and check
-  on Windows in Release and Release Safe.
+  on Windows in Release and safe.
 - Evidence: the four AIFF and AIFC decoder fixtures and their fixture builder are strict.
   The unchanged no-sound playback fixture remains separate with the same driver lifetime
   issue. All five tests pass natively on Linux and check on Windows in both configurations.
@@ -1275,7 +1275,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: 36 direct FLAC, chained Ogg and Matroska cases are strict, including bounded
   size writes and PCM comparisons. Each format keeps its playback scenario in a separate
   file while the driver registration proof remains open. All 39 selected tests pass natively
-  on Linux and check on Windows in Release and Release Safe.
+  on Linux and check on Windows in Release and safe.
 - Evidence: when a streaming voice adopts an overlapping packet index, strict code checks
   compatibility, finds the shared packet, and sets the decoder cursor and signed frame shift.
   The source replacement and stream close keep their order. The 23 continuation and playback
@@ -1293,7 +1293,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   configurations and check for Windows.
 - Evidence: 13 direct Vorbis cases use named path owners and bounded reference PCM samples.
   The existing seek and restart playback case still exercises the no-sound engine. All 14
-  cases pass natively on Linux and check for Windows in Release and Release Safe.
+  cases pass natively on Linux and check for Windows in Release and safe.
 - Waiting in Audio: the clause audit attributes the update callback's effects to `Thread.init`,
   even when a check-only variant removes `Thread.start`. Init only keeps the callback in its
   owner. Start publishes it to the native thread, where it can close voices. The strict Core
@@ -1307,7 +1307,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: all ten MPEG-4 decoder sources and all four test files are strict.
   `decodeFramePlanesInto` and `decodeFramePlanesNear` borrow the destination for one call.
   The MPEG-4 fixture decodes into the same owned frame and checks bounded views of each plane
-  before the next decode. The planar, MPEG-TS and MXF fixtures pass in Release and Release Safe
+  before the next decode. The planar, MPEG-TS and MXF fixtures pass in Release and safe
   on Linux, and the Video semantic and public clause checks pass on both targets.
 - Decided: a generic function is only judged in its instances. A module of containers shows no error by itself: check it with
   `--file tests/cases/functional/clauses.swg`, with its tests, and with the workspaces that use it.
@@ -1331,11 +1331,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the Linux `/proc/stat` and `/proc/meminfo` parsers and their host sampler are
   strict. Each native call has its own trust boundary. The sampler reads into the remaining
   slice and checks the length returned before parsing. The parser, background scheduler and
-  native memory sample pass with the rebuilt runtime in Linux Release and Release Safe. The
+  native memory sample pass with the rebuilt runtime in Linux Release and safe. The
   portable fixtures also pass Windows semantic checks.
 - Evidence: the worker target and environment limit parser are strict and take no locks. The
   embedded manifest includes this startup policy on both targets and in packed builds. Native
-  Release Safe fixtures exercise cold startup with one, two and three workers and the background
+  safe fixtures exercise cold startup with one, two and three workers and the background
   scheduler with four. The native Windows Release run at `68d6b2937e` passed all 4,730 tests,
   including the process-storage name, scheduler policy and background work. The worker startup
   and parking machinery still need checking. The cold-start fixture still needs the contract
@@ -1396,7 +1396,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   allocator and reborrow cases stay in the suite. All 45 run natively in both Release
   configurations and check for Windows.
 - Evidence: the HashSet and HashTable allocation-growth boundary cases now run in strict test files. Four cases
-  for each collection pass natively in Release and devmode and check for Windows in Release. The local allocator
+  for each collection pass natively in Release and safe and check for Windows in Release. The local allocator
   interface conversions have narrow trusted blocks; their scopes restore the previous allocator before the local
   allocator ends. The self-reinsertion cases remain in the unmarked boundary files under design.safety.041.
 - Waiting in the remaining Core tests: `compress/gzip.swg` installs a local scratch allocator
@@ -1501,7 +1501,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   buffer. The three-span `ByteSink.write` overload executes the existing file writes in order.
   The fixtures compare memory and file output byte for byte and verify that the logical
   position still counts the first two spans if the third fails. The Y4M cases pass natively
-  on Linux in Release and Release Safe, and the Core and Video clause checks pass on both targets.
+  on Linux in Release and safe, and the Core and Video clause checks pass on both targets.
 - Evidence: the AVIF palette builder and index writer check bounded sample and index slices,
   including the SIMD loads and stores. Six outputs covering 8-, 10- and 12-bit gray and the
   RGB paths are byte-identical to their unmarked baseline. The compact color planner also
@@ -1514,7 +1514,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   16-bit byte swapping uses vectors. Compressed paths use initialized temporary slices.
   Nine HEIF files and seven AVIF files retain their bytes. The sample set includes a JPEG payload
   spanning several buckets, 16-bit samples and 4:4:4, 4:2:2 and 4:2:0 YUV. Native Release and
-  Release Safe tests pass, and the Video semantic and public clause checks pass on both targets.
+  safe tests pass, and the Video semantic and public clause checks pass on both targets.
 - Evidence: the strict H.264 weight fixture calls the prediction parser with a bounded
   bit reader and a slice header, as the decoder does. The H.264 cases pass natively on
   Linux, and the Video semantic and public clause checks pass on both targets.

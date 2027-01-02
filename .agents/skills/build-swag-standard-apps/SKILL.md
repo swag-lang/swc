@@ -539,13 +539,13 @@ different contracts; none replaces the other two. Keep maintained snapshots in
    meant to change. A golden that changed in a part you did not touch is a finding. Promote each
    reviewed snapshot on its own by moving it over its golden. Never run
    `python tools/tool.py goldens accept`, which promotes every snapshot on disk.
-4. Build with `python tools/tool.py apps dm build <application>` when module setup, linking, resources
+4. Build with `python tools/tool.py apps safe build <application>` when module setup, linking, resources
    or packaging changed.
    For each SwagScope delivery, also compile its shipped release configuration with
    `python tools/tool.py apps build swagscope -bc release` before delivery.
-5. Run `python tools/tool.py apps dm smoke <application>` when startup, the main loop or packaged
+5. Run `python tools/tool.py apps safe smoke <application>` when startup, the main loop or packaged
    runtime behaviour changed.
-6. Run any dedicated integration tool that applies, such as `python tools/tool.py vault dm` for Swag
+6. Run any dedicated integration tool that applies, such as `python tools/tool.py vault safe` for Swag
    Vault and WinFsp. Keep tests that need UAC, drivers, hardware or visible interaction behind
    these tools.
 7. When packaging changed, inspect the packaged output for the executable, its runtime

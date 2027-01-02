@@ -105,7 +105,7 @@ using Core
 
     var work: DriverWorkspace
     work.add("floats.swg", Source)
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         for execution in ["jit", "interpreter", "native"]
         {

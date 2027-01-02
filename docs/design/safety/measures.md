@@ -95,7 +95,7 @@ to fit in what is left, a quarter to a third of today's analyses. Nothing says y
 
 ## 3. Tests that stay in release
 
-The same programs, built in `release` with some of the tests of `release-safe` and nothing else changed. Best user time
+The same programs, built in `release` with some of the tests of `safe` and nothing else changed. Best user time
 of three or five runs, alone on the machine.
 
 | Program | Indices and integers |
@@ -113,14 +113,14 @@ The median of these 18 measures is 17%. A part of these sources turns its tests 
 
 On small loops the cost is much higher. Of 14 kernels that run with both tests, three show no change, the median takes
 4 times the time, and `saxpy` 32 times, since its loop is no longer computed with vectors. Four others stop on an
-overflow, because they count on `+` to wrap: strict code writes `#wrap` there. The whole of `release-safe` costs still
+overflow, because they count on `+` to wrap: strict code writes `#wrap` there. The whole of `safe` costs still
 more: two to five and a half times the time on the programs that were tried.
 
 Most of these tests are the ones of a loop against its own bound, that std.compiler.050 would prove. How many of them
 stay after it is the number that decides, and it is not known.
 
 **Changes to consider:** std.compiler.050 before anything else, then this measure again. Until it holds, the
-guarantee goes to `release-safe`, and `release` keeps its speed and says that it has no guarantee.
+guarantee goes to `safe`, and `release` keeps its speed and says that it has no guarantee.
 
 ## 4. Classes, and correct functions that are refused
 
@@ -349,7 +349,7 @@ compiler on both sides, before the clause: `core` 6,798 to 6,801 million instruc
 Strict code keeps the tests that the memory depends on, and the clauses of foreign functions with a calling convention are read. Whole command, one
 thread, every source strict: `core` 6,720 to 6,728 million instructions, `swagvault` 22,234 to 22,242, the compiler 30,286 to 30,334, and `gui` 106,723
 to 106,782. `checkStrict` alone: 1,757 to 1,758, 8,528 to 8,531, 18,307 to 18,319 and 84,798 to 84,841. Eight sources of `core` and of the runtime no longer name a test that they need, and
-their functions give the same bits in the three configurations.
+their functions give the same bits in both configurations.
 
 A view that goes from one part of a parameter to another one is a `keeps`, and the instances for types that are not strict are left out. Whole command,
 one thread, every source strict: `core` 6,828 to 7,043 million instructions, `swagvault` 22,302 to 26,601. This is 3% and 19%. The entry
@@ -686,7 +686,7 @@ only moves the views that the object has, as a callee that gives it a view of it
 that have a view and a number. `sema`, release, millions of instructions: `core` 3,979.8 to 3,979.8, `compiler` 12,310.7 to 12,310.9,
 `gui` 18,750.9 to 18,753.1, `swagvault` 10,682.0 to 10,683.5.
 
-**An offset before a value is not inside it.** The test added 8 to an offset that had wrapped, which stopped a `devmode` compiler on `sema` of
+**An offset before a value is not inside it.** The test added 8 to an offset that had wrapped, which stopped a `safe` compiler on `sema` of
 `prism`. `sema`, release, millions of instructions: `core` 3,980.0 to 3,980.0, `compiler` 12,335.2 to 12,335.1, `gui` 18,783.2 to 18,783.3,
 `swagvault` 10,706.5 to 10,706.3.
 

@@ -324,7 +324,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   `TRANSFER_SRC` is supported), since a streamed BC7 texture copies its resident levels into
   the next allocation; the thread backend of `FileSource` kept one completion queue per lane,
   so two owners posting before a drain sent the first's reads to the second's queue; and the
-  runtime's `helpUntil` before the pool started computed an underflowed home list (a devmode
+  runtime's `helpUntil` before the pool started computed an underflowed home list (a safe
   panic). Tests: `assets` `functional/pack/pack.swg` (round trip through the loader, chunk
   layout and reads across chunk boundaries, damaged chunk, cut pack, damaged index, newer
   version, short prefix, not a pack, file save and replace, reserved codec) and the two-queue
@@ -1288,7 +1288,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   page storage before pack compression. On Prism's software sampler with a 16:1 footprint at
   seams and corners, the largest RGBA vector error against the full image was 0.15428, 0.00000170
   and 0.00000188 respectively. The default gutter is eight texels.
-- Validation: 71 tests passed in both Release and DevMode, and seven through Vulkan validation.
+- Validation: 71 tests passed in both Release and Safe, and seven through Vulkan validation.
   llvmpipe returned the same samples at 1× and 16×, so the gutter decision uses the software
   sampler measurements. Hardware anisotropy remains to be measured with renderer page demand.
 - Related: std.prism.streaming.002, std.prism.streaming.018, std.prism.streaming.019,

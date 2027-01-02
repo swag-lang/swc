@@ -16,7 +16,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   it, and `runtime_context_dynamic_consumer` checks it.
 - Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
   one that `--export-api-dir` put in the output directory of the standard library.
-- Evidence: the modules give the same results in `devmode`, and under Wine 9 with the compiler for Windows.
+- Evidence: the modules give the same results in `safe`, and under Wine 9 with the compiler for Windows.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
@@ -28,7 +28,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 - Tags: #feature #validate #windows #build #compiler #tooling
 - Evidence: with `--debug`, gdb shows the parameters, the locals, the blocks and the globals of a Linux program, in
-  `devmode` and in `release`. `winedbg` shows the same values from the `.pdb` under Wine 9. `lld-link` makes a `.pdb`
+  `safe` and in `release`. `winedbg` shows the same values from the `.pdb` under Wine 9. `lld-link` makes a `.pdb`
   with these records from a COFF object. Visual Studio has not opened one.
 - Evidence: a debugger that changes a local variable changes a copy, and the program keeps its own value. A block of a
   `.pdb` is one part of the code, so a name can show in code that the optimizer moved between two parts of the block.
@@ -88,14 +88,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: the driver reads, lexes and parses the sources of a module on `Core` jobs, with the same
   output for any number of workers. Its scaling was only measured on a loaded machine. In the semantic
   pass, threads share the judgments of the values and of the views. The bodies stay on one thread, and take the
-  largest part: with four threads in devmode, 3.1 of 4.2 s for `swagcapture` and 6.4 of 10.0 s for `swagscope`.
-- Evidence: `swagscope` in devmode lowers 78570 bodies, and most of them change little of what they share: 10 % add
+  largest part: with four threads in safe, 3.1 of 4.2 s for `swagcapture` and 6.4 of 10.0 s for `swagscope`.
+- Evidence: `swagscope` in safe lowers 78570 bodies, and most of them change little of what they share: 10 % add
   a type, 1 % a description of a type, 10 % a name, 13 % a function, 31 % a symbol, and 54 % some data. Those that add
   nothing but data are 63 % of the bodies, but take only 21 % of the time. So it is not enough to give the threads the
   bodies that are alone: the ones that add something must run beside the others too. `swagcapture` gives the same shares.
-- Evidence: lowering the bodies takes 9.3 s of the 18.5 s of the semantic pass of `swagscope` in devmode with one thread.
+- Evidence: lowering the bodies takes 9.3 s of the 18.5 s of the semantic pass of `swagscope` in safe with one thread.
   The optimizer that follows is not in the way: its order lets four threads do four times the work of one, by a
-  simulation on the size of the functions. In devmode the processor time of a build is the same with 1, 2 and 4 threads
+  simulation on the size of the functions. In safe the processor time of a build is the same with 1, 2 and 4 threads
   (19.7, 19.3 and 18.6 s). In release it went from 24.4 to 29.7 s with two threads, on a loaded machine: to measure again.
 - Evidence: what a body changes in the records that exist already matters more than what it adds. In `swagscope`, 21 %
   of the bodies settle a declaration or ask for a function that nothing used before, and they take 70 % of the time:
@@ -124,7 +124,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.017 — Finish the validation of the x64 JIT on Windows
 
 - Tags: #bug #test #validate #windows #compiler
-- Evidence: on Windows 11, the tests of the module pass in release and in `devmode`, and the suites of
+- Evidence: on Windows 11, the tests of the module pass in release and in `safe`, and the suites of
   `tests` give the same results as on Linux but for the points below.
 - Evidence: the code of the JIT has no unwind table there (`RtlAddFunctionTable`), so no debugger or handler of the
   system can cross it.
@@ -164,7 +164,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `tests/sanity` expects in place of 243. It took 57 % on `gui` before the first corrections.
 - Evidence: no function is slow by itself on `gui`. The 100 slowest of 20000 take a third of the time, and the
   time goes to the blocks that are visited again, five times in the large functions with loops.
-- Evidence: in devmode, the analysis takes 14 % of the time of the semantic pass of `swagcapture` with one thread and
+- Evidence: in safe, the analysis takes 14 % of the time of the semantic pass of `swagcapture` with one thread and
   16 % of the one of `swagscope`, then 10 % of both with four. The functions that call each other stay on one thread.
 - Next: skip a function that neither stores nor returns an address. Then visit again only the instructions that
   depend on a fact that changed, in place of the whole block. Generic instances with the same code can share
@@ -187,7 +187,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 - Tags: #design #test #conformance #image #compiler
 - Evidence: the test of `std/modules/pixel/tests` in `image.exr.j2k.swg:29` accepts a relative distance of
-  1e-3 after a second lossy pass. In a release executable, one sample of 1360 is at 1.27e-3. In devmode, where no
+  1e-3 after a second lossy pass. In a release executable, one sample of 1360 is at 1.27e-3. In safe, where no
   multiplication is fused, the largest distance is 0.954e-3, which nearly reaches the tolerance already.
 - Next: compute the distance that the quantization of this pass allows, then set the tolerance from it, or find the
   product whose fusion moves the sample.
@@ -312,15 +312,15 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.050 — Prove a guard once in place of at each turn
 
 - Tags: #optim #safety #compiler
-- Evidence: read in the code of `release-safe`. The four loops have no guard in the form that normally runs: `for i in n` that
+- Evidence: read in the code of `safe`. The four loops have no guard in the form that normally runs: `for i in n` that
   reads `a[i]`, the loop on an `Array`, the one over `a.count`, and the one that reads `a[i]` and `b[i]` after
   `if a.count != b.count { return 0 }`. The first two are copied without their guards by `loopguardmover.swg`, and the loop that
   was written runs, with its guards, when one of them would fail.
-- Evidence: `swc build --module std/modules/core -bc release-safe --show-checks --export-api-dir <dir>` counts what stays in
+- Evidence: `swc build --module std/modules/core -bc safe --show-checks --export-api-dir <dir>` counts what stays in
   `core`: 12771 tests, 5954 of them in loops, for 17787 and 9270 before. 6980 look for an overflow (10275 before), 1191 for an
   index (2681). The loops that were copied still count.
 - Evidence: an overflow is told by the flags of the operation (`overflowflags.swg`), and a product of 64 bits looks at its high
-  half in place of a division. In the code of `swc` in `release-safe`, 29 of the 265 tests of signs stay as written.
+  half in place of a division. In the code of `swc` in `safe`, 29 of the 265 tests of signs stay as written.
 - Evidence: time added to `release` by the guards of indices and integers only, on a shared machine where two runs differ by 10%.
   On the video, without and with the flags: `h264` 37 and 14%, `h265` 10 and 12%, `mpeg2` 25 and 24%, `mpeg4` 22 and 4%,
   `vp8` 13 and -4%, `vp9` 21 and 6%. `mpeg2` runs 55 then 20% more instructions than `release`. The median of the codecs is near
@@ -332,17 +332,17 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: `indexsimplifier.swg` alone, which folds the tests that the bounds of a counter decide, leaves 17169 tests in `core`.
   With `guardprover.swg` the total is the same as before it, so the prover already removed these. It finds them with the ranges
   that its other proofs need, so nothing was taken out of it. The other pass also folds tests that lead to no trap, and both stay.
-- Evidence: 12 of the 13 kernels that end in `release-safe` take 2 to 74 times their time. Without the guard of borrowed values
+- Evidence: 12 of the 13 kernels that end in `safe` take 2 to 74 times their time. Without the guard of borrowed values
   (`Swag.SafetyWhat.ValueBorrow`) alone, they take about the times above, so most of the rest is this guard.
 - Evidence: what stays compares mostly values read from memory, or sums without a known bound. For complete groups,
   `i < n / width` now proves `i * width + offset < n` for constant unsigned widths and offsets below the width.
-  On Linux this removes 38 index checks from `core` in `release-safe`, 36 in loops (5434 to 5396, 3469 to 3433 in loops).
+  On Linux this removes 38 index checks from `core` in `safe`, 36 in loops (5434 to 5396, 3469 to 3433 in loops).
 - Evidence: the `raster` pixel loop retains one index check shared by both image arrays. Asserting the clipped coordinate bounds
   outside the loop makes that check and three integer overflow checks redundant, but does not make the benchmark faster. Color
   conversions and the conditional pixel counter still have checks.
 - Evidence: the machine code of `raster` shows where that time goes. In `release` the pixel loop works on eight lanes with
-  masked loads and stores. In `release-safe` it stays scalar, with the tests of the index, of the two conversions, of the sum
-  of the color and of the counter. `release-safe` takes 1.72 times the time of `release` (193 and 112 ms, best of 15
+  masked loads and stores. In `safe` it stays scalar, with the tests of the index, of the two conversions, of the sum
+  of the color and of the counter. `safe` takes 1.72 times the time of `release` (193 and 112 ms, best of 15
   alternated runs, one core, `0adaf96f5f`). Removing a few tests gains nothing while one is left: `vectorizer.swg` has to
   leave for the scalar loop when a lane fails a test, before the first store of the step.
 - Evidence: read in the code, a vector step is one pseudo instruction without a successor, so a failing lane has nowhere
@@ -358,24 +358,24 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   arrays in `wrap` can follow from their initialization and updates. Read which guards stay in `mpeg2`, `h265` and `zstd`.
   For arrays whose sums can overflow, look at computing a group with vectors and using the original loop to report any failure.
 - Evidence: in `swc` itself, nearly all the cost is the guard of borrowed values. `sema` of `core`, user time, one thread, best and
-  median of 9 alternated runs: `release` 0.78 and 0.81 s, `release-safe` 1.65 and 1.70 s, and 0.80 s for `release-safe` without this
-  guard. With cheaper records, the proof on the variables of the stack and `dropRelays`, `release-safe` takes 1.26 and 1.31 s.
+  median of 9 alternated runs: `release` 0.78 and 0.81 s, `safe` 1.65 and 1.70 s, and 0.80 s for `safe` without this
+  guard. With cheaper records, the proof on the variables of the stack and `dropRelays`, `safe` takes 1.26 and 1.31 s.
   `sema` of `truetype` opens 0.97 million borrows in place of 3.16. Half of those left are the allocator that `Array` gives to `Memory`.
 - Evidence: the writes near one address share the answer of `__guardWrite` (`guardsharer.swg`). In `swc`, 1079 guards go and 2899
-  depend on another one, in 1187 functions. The machine code in `release-safe` is 4.3% smaller for `swc`, 5.5% for the
+  depend on another one, in 1187 functions. The machine code in `safe` is 4.3% smaller for `swc`, 5.5% for the
   applications and 5.9% for the examples. `sema` of `truetype` runs 7% fewer instructions, but its time and the one of `core`
   stay within the noise (1.20 s before and after, best of 28). The 12 kernels where safety costs the most do not change: what they pay is
   the overflow and index checks, and the loops that these keep from vectors. A program that writes in the fields of its
   accounts while a call holds one of them goes from 2.3 to 1.5 times its time in `release`.
-- Evidence: most loops of real programs that have vectors in `release` lost them in `release-safe`: 527 of 565 in `swc`, 1084 of
+- Evidence: most loops of real programs that have vectors in `release` lost them in `safe`: 527 of 565 in `swc`, 1084 of
   1401 in the modules of `std`, 1516 of 1954 in the applications (`53dd18ae36`). About 65% of them have a guard of borrowed values.
   `loopguardmover.swg` now asks about all the writes of a loop before it, and tests the ends of `4 * i + 3`. The loops with vectors in
-  `release-safe` go from 52 to 106, from 352 to 627 and from 475 to 1010. A GIF is decoded in 2.5 ms in place of 3.8 (1.8 in
+  `safe` go from 52 to 106, from 352 to 627 and from 475 to 1010. A GIF is decoded in 2.5 ms in place of 3.8 (1.8 in
   `release`); the other formats that take over 1 ms stay within 4%, which is the noise. A program that
   mixes voices while a call holds one goes from 1.94 to 0.12 s (0.04 in `release`).
 - Evidence: this changes what runs and not what `--show-checks` counts, as the loop that was written stays: 90851 then 90915 tests in
   `swc`, 763527 then 762959 in the applications. `sema` of `core` stays within the noise (1.23 s, median of 12). The code in
-  `release-safe` is 0.4% larger for `swc`.
+  `safe` is 0.4% larger for `swc`.
 - Evidence: the loops of `imix`, `knapsack`, `floyd`, `dct`, `edit` and `wrap` do not change. They test whether a sum or a product
   of numbers that they just read from memory overflows, which nothing known before the loop can tell. In the small loops with such a
   test, the first one that stays most often in `swc`, `std` and the applications is an index read from memory, then a count that a write
@@ -600,7 +600,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: `swc build` keeps the files of a module when none of its inputs changed. It also keeps what it knows of
   the imports of one module, see `HeldImports`. Before that, with four threads, on 2026-12-24, in seconds:
 
-  | | `swagcapture` release | devmode | `swagscope` release | devmode |
+  | | `swagcapture` release | safe | `swagscope` release | safe |
   | --- | --- | --- | --- | --- |
   | Whole build | 7.5 | 8.3 | 16.8 | 19.5 |
   | Semantic pass and analyses | 4.7 | 6.1 | 11.0 | 15.4 |
@@ -624,7 +624,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   place of 19.0 for `swagscope`. The semantic pass of `swagcapture` takes 2.0 s in place of 4.1: 0.3 for the bodies, 0.7 for
   evaluations and 0.9 for the views, which `reportViews` judges again for every function of the imports.
 - Evidence: under Wine 9, a compiler for Windows built on Linux keeps the imports too. An edit in `swagvault` takes 3.0 s in
-  place of 5.2 in release, 2.8 in place of 4.9 in devmode, with the same file, and its tests pass.
+  place of 5.2 in release, 2.8 in place of 4.9 in safe, with the same file, and its tests pass.
 - Evidence: on Windows, on 2026-12-24, the compiler stays at one address between two builds, and the file of a program built
   after an edit is the one of a build from nothing, but for the date. The builds of `swagscope` in release take 7.2 s from
   nothing, 7.7 to make the memory and 5.3 with it; an edit of one file then takes 5.9 s. Giving the free pages back to
@@ -642,7 +642,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   were built with what is kept and from nothing. The 35 pairs of files are the same but for the date.
 - Evidence: `KeptPieces` keeps the machine code since 2026-12-26. On Linux with four threads, an edit of `swagscope` in
   release takes 4.3 to 4.6 s in place of 5.5 to 5.7, with a third less of processor time. A build from nothing takes the
-  same time and memory. 48 random edits of `swagvault`, `gui`, `pixel` and `core`, release and devmode, gave the file of
+  same time and memory. 48 random edits of `swagvault`, `gui`, `pixel` and `core`, release and safe, gave the file of
   a build from nothing but for the date. Not measured on Windows.
 - Evidence: the functions of a module reach 70 to 88% of the instructions of its imports, so analyzing only the views of what
   the module reaches would save little.
@@ -667,7 +667,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.073 — Set a memory budget for the compiler
 
 - Tags: #optim #memory #build #compiler
-- Evidence: on Linux with four threads, the peak of a build of `swagscope` is 890 MB in release and 957 MB in devmode.
+- Evidence: on Linux with four threads, the peak of a build of `swagscope` is 890 MB in release and 957 MB in safe.
   It is at the analysis of the views, a little above the evaluations that end the bodies. The instructions then take
   200 MB, the trees 100, the tokens 59, the symbols 57, the texts 47 and the marks 35. The writer of the file stays
   under 810 MB, now that the allocator gives back what it keeps before the optimizer and before that writer.
@@ -678,7 +678,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: each thread of the analysis of the views adds about 15 MB: 60 MB with one thread and 100 with four.
 - Evidence: about forty places read the trees by their source, and some of them resolve a symbol of the runtime after the
   bodies. A task can still write the trees of a module for the next command.
-- Next: list what reads the trees once the bodies are written, with a compiler in devmode that finds them empty, then
+- Next: list what reads the trees once the bodies are written, with a compiler in safe that finds them empty, then
   free those of the imported modules there. Let a command compare a build with its limit.
 - Done when: the builds of `core`, `gui` and `swagscope` have a limit that a command checks, and stay under it.
 - Related: std.compiler.072
@@ -878,7 +878,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.098 — Run a checked compiler before each release
 
 - Tags: #crash #test #investigate #build #compiler #tooling
-- Evidence: a compiler built with `-bc devmode` checks each index, and stops where the release one reads other memory.
+- Evidence: a compiler built with `-bc safe` checks each index, and stops where the release one reads other memory.
   It found two faults of the compiler, in `leaveFailed` and `withoutModule`.
 - Evidence: the crashes of 04:50 and 04:54 are unexplained: nothing shows that one of these two faults caused them.
 - Evidence: on 2026-12-24 the checked compiler ran `sema` and `build` over std, apps and examples, for both systems and
@@ -886,7 +886,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `build` from 2 min 43 s to 11 min 14 s, on a loaded machine. `tests/errors/lexer`, `parser` and `sema` passed in both
   configurations with their namespaces, as did `tests/errors/native`. The
   whole takes about two hours.
-- Next: add this run to what publishes a release: build the compiler with `-bc devmode`, then run `sema` and `build`
+- Next: add this run to what publishes a release: build the compiler with `-bc safe`, then run `sema` and `build`
   with it over `std`, `apps` and `examples`, with `--os linux` and `--os windows`, in both configurations, and the
   suites of `tests/errors`.
 - Done when: the publication refuses a release for which this run did not pass.
@@ -921,7 +921,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
   run `swc build -f lib.swg -ak static-library -bc release -od .`, `cl /MT main.c lib.lib /Fe:main.exe`, then
   `main.exe`. It must print `42`, then `dropped`, once each. Do the same with `-ak object` and `lib.obj`, with
-  `-bc devmode`, and with `/MD`. Then run the test file `pe.linker.swg` of the module `compiler`, which starts such
+  `-bc safe`, and with `/MD`. Then run the test file `pe.linker.swg` of the module `compiler`, which starts such
   programs on Windows.
 - Done when: the four runs with `/MT` give both lines, and the reference says what `/MD` does with `#drop`.
 
@@ -1021,7 +1021,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 - Tags: #bug #crash #test #windows #compiler
 - Evidence: a test program that `swc` builds for Windows ends with `0xC0000005` on a read of address 16, inside
-  `Swag.catchPanic` or not: no handler runs. `native/runtime/allocator_stale_access.swg`, in `devmode`, ends the
+  `Swag.catchPanic` or not: no handler runs. `native/runtime/allocator_stale_access.swg`, in `safe`, ends the
   whole `native` suite this way. On Linux `Fault.handle` of `runtimesource.swg` sends the thread to the routine that
   stops the program, which `catchPanic` catches.
 - Evidence: the published release 0.1.1200 has the same limit. The three cases of that file that fault are skipped on
@@ -1229,7 +1229,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.137 — Explain an intermittent refusal of a test build over an address
 
 - Tags: #bug #compiler #test
-- Evidence: on 2a893112de, a devmode Windows batch of 32 `swagscope` test files (`swagscope-12` of the watch pass of
+- Evidence: on 2a893112de, a safe Windows batch of 32 `swagscope` test files (`swagscope-12` of the watch pass of
   2026-12-29) failed to build once with `cmd_err_native_artifact_refused`: `expression needs a compile-time value, but its
   result is a number made from an address, which is only known when the program runs`. No file or line is given.
 - Evidence: the same files built and passed (191 tests) twice on the same commit and once on aea99edfca.
@@ -1269,12 +1269,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.142 — Specialize dispatch through immutable instruction records
 
 - Tags: #optim #compiler
-- Evidence: `vm` still runs Release-safe faster than Release in several paired series. Padding the byte dispatch table to
+- Evidence: `vm` still runs Safe faster than Release in several paired series. Padding the byte dispatch table to
   remove its range branch did not speed it up. A source probe that dispatched on the record index and made the selected
-  record's operands constant ran in 436 ms in Release and 495 ms in Release-safe. The ordinary Release witnesses ran in
-  568 and 555 ms, and ordinary Release-safe ran in 524 ms, with identical output on the same core.
+  record's operands constant ran in 436 ms in Release and 495 ms in Safe. The ordinary Release witnesses ran in
+  568 and 555 ms, and ordinary Safe ran in 524 ms, with identical output on the same core.
 - Evidence: zero-extending the known nonnegative immediate fields of the benchmark ran in 495 ms on core 4. The
-  Release witnesses ran in 533 and 538 ms, and Release-safe ran in 512 ms. Testing the record index and selecting the
+  Release witnesses ran in 533 and 538 ms, and Safe ran in 512 ms. Testing the record index and selecting the
   extension on every turn cost 915 ms. Each result had the same checksum. Release still allows unchecked indices to
   reach other memory, so a bound on the actual record index is required here.
 - Next: prove the byte selector and the other fields come from the same immutable record. Track which indices the
@@ -1306,3 +1306,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: the same pass reports `Array.add` as taking any lock in functions that never lock across generic core call sites.
 - Next: reduce one generic copy, one `initSlots` call and one `Array.add` effect under `tests/strict`; establish the intended clauses or checker rule before marking the source.
 - Done when: each reduced valid use is accepted and invalid lifetime/effect cases remain refused.
+
+### std.compiler.145 — Locate a fault of optimized code where the source makes it
+
+- Tags: #bug #compiler #tooling
+- Evidence: a script whose function reads a null pointer stops at the line of its caller with `-bc safe`, the line of the
+  function with `--optim-level 1`: the optimizer inlines the function and the panic keeps the place of the call.
+- Evidence: a test executable whose `#premain` reads memory that it does not own reports `error: memory access violation`
+  without a place with `-bc safe`, and with `file:line:column` with `--optim-level 1`.
+- Evidence: the former `release-safe` did the same. The removed `devmode` configuration located both.
+- Next: keep the place of an instruction through inlining, and find why the fault of `#premain` loses its place.
+- Done when: both faults report the same place at every optimization level.

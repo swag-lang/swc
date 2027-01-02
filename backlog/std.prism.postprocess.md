@@ -204,9 +204,9 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   background when enabled. The G-buffer averaged 10.2 ms in both 739×384 captures.
 - Evidence: `FrameMeasure.of` takes GPU timings only. After four settling frames the controller
   requires three consecutive overruns, or eight with a one-step limit during rapid motion.
-  Recovery takes six or twelve measurements per step. Low and Medium target 60 fps with
-  floors of 50% and 60% per axis. High and UltraHigh target 30 fps with floors of 50% and 60%.
-  Reference stays fixed. Each floor is relative to the preset's largest allowed render size.
+  Recovery takes six or twelve measurements per step. Every level targets `RenderSettings.targetFps`, 30 by
+  default, which no level changes. The floors per axis are 50% for Low and High, and 60% for Medium
+  and UltraHigh. Reference stays fixed. Each floor is relative to the preset's largest allowed render size.
 - Evidence: two 51-second Bistro camera 2 runs in Scope Release at 1347 × 699, High,
   sampled every 250 ms, reached native size on 50 of 205 samples before the change and
   103 of 205 after. The minimum rose from 559 to 594 lines. GPU time sampled every 500 ms
@@ -219,8 +219,7 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   (`RenderGraph.isHistoryValid`): the final gather, the emissive lighting, the reflections and the
   fog converge again from one frame. Reproject them across a change of scale, or keep the
   histories at the largest render size, and measure the noise after a step.
-- Next: let the host give its own `targetMs`. A viewer such as Swag Scope may aim at 33 ms where a
-  game aims at 16.6. Classify the device (integrated, shared memory, `deviceLocal` heap size) only
+- Next: classify the device (integrated, shared memory, `deviceLocal` heap size) only
   to start a weak one at its `minScale`, so the first frames do not wait for the controller.
 - Next: Replay the same path at fixed output size with expensive output effects toggled
   independently. Fit the scale response before choosing a device-specific starting scale. Include a

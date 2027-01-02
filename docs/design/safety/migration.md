@@ -90,7 +90,7 @@ One agent, no change of the language. It answers the questions that can stop eve
    tell.
 2. What does a checker with two walks cost, on places and events only, with these summaries as signatures? This is the
    prototype of 2a, without messages.
-3. What do the tests cost that stay in `release`? `bench` in `release` against `release-safe` tells, then with only
+3. What do the tests cost that stay in `release`? `bench` in `release` against `safe` tells, then with only
    the indices and the integers.
 4. How many functions of `gui` need `ends any`, for an object or for a field, and how many of their callers hold a
    view across the call? How many correct functions does the joining of copied variables refuse?
@@ -231,7 +231,7 @@ orders.
 | The rules have a hole | The Attacker, at any time | The hole stops new batches that rely on the rule, not the ones before |
 | Too many correct functions are refused | Step 0, then the pilot | A more precise rule if it is cheap, a clause otherwise |
 | `gui` does not fit, or aliases end too many views | Question 4 of step 0: with the releases at the end of the frame, 19 functions of `gui` | The end of the frame as the rule, and `Up` for the link to the parent |
-| The tests of values cost too much | Question 3 of step 0: seen, 17% on the median | `release-safe` has the guarantee, and `release` after std.compiler.050 if the cost allows it |
+| The tests of values cost too much | Question 3 of step 0: seen, 17% on the median | `safe` has the guarantee, and `release` after std.compiler.050 if the cost allows it |
 | Clauses that say too much to pass | `swc audit` | A list to reduce for each module before its gate |
 | Another campaign changes the same files | At each merge | A module is announced in the backlog when an agent takes it, and given back at its gate |
 

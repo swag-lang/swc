@@ -25,7 +25,7 @@ python3 bench/edit-build-benchmark/run.py --compiler base=/abs/old/swc --compile
 
 `--control` stages the first compiler a second time. The spread between the two copies of the
 same binary is the noise floor: a difference between revisions smaller than it is not a result.
-Compare Release and DevMode compilers in separate runs, since their costs differ by design. Use
+Compare release and checked compilers in separate runs, since their costs differ by design. Use
 `--build-cfg` to select the configuration of the module being built and `--output-dir` to keep the
 staged sources, the build log and `results.json` in a chosen directory outside the checkout.
 

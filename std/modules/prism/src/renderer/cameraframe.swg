@@ -141,7 +141,7 @@ impl CameraFrame
         }
 
         let resolution = settings.resolution.forTarget(.outputWidth, .outputHeight)
-        if resolution.dynamic and resolution.targetMs > 0
+        if resolution.isAdaptive() and settings.targetMs() > 0
         {
             if explicitCamera
             {
@@ -156,7 +156,7 @@ impl CameraFrame
             }
         }
 
-        .updateScale(resolution)
+        .updateScale(resolution, settings.targetMs())
 
         let scale = .resolution.scale
         let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(scale), Upscaler.supports(features))
@@ -204,8 +204,7 @@ impl CameraFrame
 
         // A dynamic view with temporal AA keeps the same reconstruction at full scale so
         // that reaching it does not switch to a different history.
-        let dynamicResolve = resolution.dynamic and
-                             resolution.clampScale(0) < 1 and
+        let dynamicResolve = resolution.isAdaptive() and
                              settings.screenSpace.antiAliasing.enabled
         // These views display raw surface samples without temporal reconstruction.
         let debug = settings.screenSpace.debugView
@@ -259,10 +258,10 @@ impl CameraFrame
     }
 
     // Prepare the next scale without changing the state of a view whose draw might be skipped.
-    private mtd updateScale(resolution: ResolutionSettings)
+    private mtd updateScale(resolution: ResolutionSettings, targetMs: f32)
     {
         let resized = .resolution.resize(.outputWidth, .outputHeight, resolution)
-        if not resolution.dynamic
+        if not resolution.isAdaptive()
         {
             .resolution.reducedForTime = false
             let scale = .requestedScale > 0 ? .requestedScale : 1
@@ -284,7 +283,7 @@ impl CameraFrame
 
         if not resized
         {
-            discard .resolution.updateMeasured(frameMs, outputMs, resolution)
+            discard .resolution.updateMeasured(frameMs, outputMs, targetMs, resolution)
         }
         else
         {

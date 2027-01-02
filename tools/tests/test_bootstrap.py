@@ -43,8 +43,8 @@ class BootstrapTests(unittest.TestCase):
     def test_a_result_that_builds_itself_is_installed(self):
         release, builders = self.generations([b'new', b'new', b'debug'])
         self.assertEqual(release.read_bytes(), b'new')
-        self.assertEqual(bootstrap.program(self.output / 'devmode').read_bytes(), b'debug')
-        self.assertEqual(builders, [(b'base', 'release'), (b'new', 'release'), (b'new', 'devmode')])
+        self.assertEqual(bootstrap.program(self.output / 'safe').read_bytes(), b'debug')
+        self.assertEqual(builders, [(b'base', 'release'), (b'new', 'release'), (b'new', 'safe')])
 
     def test_a_base_with_another_code_generator_needs_a_third_generation(self):
         release, builders = self.generations([b'old code', b'new', b'new', b'debug'])
@@ -163,7 +163,7 @@ class BootstrapTests(unittest.TestCase):
 
         self.assertEqual(name('windows', 'release'), 'swagscope-1.2.3-windows-x86_64.zip')
         self.assertEqual(name('linux', 'release'), 'swagscope-1.2.3-linux-x86_64.tar.gz')
-        self.assertEqual(name('linux', 'devmode'), 'swagscope-1.2.3-linux-x86_64-devmode.tar.gz')
+        self.assertEqual(name('linux', 'safe'), 'swagscope-1.2.3-linux-x86_64-safe.tar.gz')
 
     def test_a_requested_base_wins(self):
         other = self.root / 'other.exe'

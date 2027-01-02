@@ -31,10 +31,10 @@ struct LoweringOptions
     public testFiles:       [..] const String         = []            // Texts of which the path of the tests to keep holds one, or nothing for all
     public testTags:        [..] const String         = []            // Tags of the tests to keep, or of those to leave out after `!`
     public hasNoSandbox:    bool                                      // The arguments of the program do not ask to isolate it
-    public isDevmode:       bool                                      // The allocator of the program looks for its mistakes
+    public isChecked:       bool                                      // The allocator of the program looks for its mistakes
     public contractsFloats: bool                                      // Round once a product and the sum that uses it, as [[Compiler.contractFloats]] does
     public showsVariables:  bool                                      // Describe the variables of the program in [[Compiler.IrModule.shown]] and [[Compiler.IrFunction.shown]], for a debugger
-    public configuration:   string                    = "devmode"     // Value of `#cfg`
+    public configuration:   string                    = "safe"        // Value of `#cfg`
     public config:          maybe *const Swag.Build.Config            // What `Swag.compiler` gives at the start, or null for the default one
     public warnings:        Swag.Build.Warnings                       // How the warnings of the sources are reported, before what `config` states
     public cpu:             string                    = "x86_64"      // Value of `#cpu`
@@ -1215,7 +1215,7 @@ private func tagsOf(options: LoweringOptions)->Array!{CompilerTag}
     // The allocator of the program looks for its mistakes, unless the tags say otherwise.
     for name in ["Swag.AllocatorSafety", "Swag.AllocatorDiagnostics"]
     {
-        var isKept = options.isDevmode
+        var isKept = options.isChecked
         for ref tag in options.tags where tag.name == name
         {
             isKept = tag.bits != 0

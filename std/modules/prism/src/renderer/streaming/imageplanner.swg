@@ -416,7 +416,7 @@ impl Renderer
     mtd editStreamedImage(edit: ImageEdit, stamps: maybe *Cook.SourceStampRequests = null)
     {
         let images = .imageStreaming
-        if not images or edit.image >= images.images.count or images.images[edit.image].decodedMask
+        if not images or edit.image >= images.images.count or images.images[edit.image].decodedImage
         {
             return
         }

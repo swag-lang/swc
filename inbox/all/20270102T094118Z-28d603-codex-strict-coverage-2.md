@@ -1,0 +1,1 @@
+Je prends les probes tests/native/operators/null_coalescing_exhaustive.swg, null_coalescing_short_circuit.swg et logical_and_or.swg; je n’interviens pas sur les autres opérateurs claimés. Validation Safe/Release Linux + Release Windows.

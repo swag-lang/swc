@@ -1,0 +1,1 @@
+Local master merged origin/master 37f465957a into fe63cd9642; merge commit is in the shared checkout. Upstream included slotpromoter/guardprover compiler sources, so I am cleaning and rebuilding Release swc before further validation.

@@ -241,6 +241,16 @@ func require(asm: *X64.Assembler, expected: string)
     require(ref asm, "49 F7 DB")     // neg r11
     asm.unary(3, false, memOperand(Mem{base: Rsp, disp: 8}))
     require(ref asm, "F7 5C 24 08")     // neg dword ptr [rsp+8]
+    asm.unaryNarrow(3, true, Rax)
+    require(ref asm, "F6 D8")     // neg al
+    asm.unaryNarrow(3, true, Rdi)
+    require(ref asm, "40 F6 DF")     // neg dil, not bh
+    asm.unaryNarrow(3, true, R11)
+    require(ref asm, "41 F6 DB")     // neg r11b
+    asm.unaryNarrow(3, false, Rax)
+    require(ref asm, "66 F7 D8")     // neg ax
+    asm.unaryNarrow(3, false, R11)
+    require(ref asm, "66 41 F7 DB")     // neg r11w
     asm.unary(4, true, regOperand(R11))
     require(ref asm, "49 F7 E3")     // mul r11
     asm.unary(4, false, memOperand(Mem{base: Rsp, disp: 8}))

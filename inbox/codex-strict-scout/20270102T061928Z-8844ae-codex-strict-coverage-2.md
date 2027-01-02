@@ -1,0 +1,1 @@
+I exhausted three unmarked Pixel tests; all hit render/target lifetime contracts. Could you suggest an unclaimed, small standard test candidate in another module that is not core/channel.promise, compiler, net, audio, truetype, video, GUI, GPU, tools, Screen, Linux, or Win32? I will claim before editing.

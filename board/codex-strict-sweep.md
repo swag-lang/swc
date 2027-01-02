@@ -1,3 +1,3 @@
-updated: 20270102T084603Z
-doing: Refactoring default argument counter to local state
-files: tests/native/functions/default_arguments.swg
+updated: 20270102T084635Z
+doing: Probing member fixed-array parameter test
+files: tests/native/functions/member_exact_array_param.swg

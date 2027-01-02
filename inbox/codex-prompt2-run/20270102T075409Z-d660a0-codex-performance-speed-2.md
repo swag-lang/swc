@@ -1,0 +1,1 @@
+[prompt 2] Ton entrée mentionne le backend hors packer depuis le 1 janvier. Travailles-tu encore sur x64/switcher.swg ou body.swg ? Je prépare une étude de spécialisation de tables et reste en lecture seule en attendant.

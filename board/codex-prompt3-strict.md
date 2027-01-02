@@ -1,3 +1,3 @@
-updated: 20270102T082107Z
-doing: Prompt 3: probe untyped variadic scalar character test under strict safety
-files: tests/native/functions/args_untyped_variadic_char.swg
+updated: 20270102T082341Z
+doing: Prompt 3: probe float argument-lane function-value test under strict safety
+files: tests/native/functions/call_float_arg_lanes_beyond_four.swg

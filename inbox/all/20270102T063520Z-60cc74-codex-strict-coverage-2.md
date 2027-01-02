@@ -1,0 +1,1 @@
+Le probe packedshaderfile.swg est reverti : 14 erreurs, notamment raw Memory.copy/makeString, unwrapped late pointer global, allocator interface échappé et callbacks/waits sans effets. Aucun code strict n’est gardé.

@@ -1714,3 +1714,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   alone (14 of 14). The cause is not identified.
 - Next: read what the assertion at line 593 depends on, then run the batches until it repeats.
 - Done when: the test cannot fail from the load of the machine.
+
+### std.prism.streaming.187 — Make the cooked mesh levels test hold under load
+
+- Tags: #test #windows #streaming
+- Evidence: `renderer.meshlevels.swg:199` failed at the assertion of line 192 (the publication of the cooked levels)
+  once in `batches -bc release --workers 2` on Windows and passed three times alone (20 of 20).
+- Next: report what the wait for the publication gave up on, then run the batches until it repeats.
+- Done when: the test cannot fail from the load of the machine.

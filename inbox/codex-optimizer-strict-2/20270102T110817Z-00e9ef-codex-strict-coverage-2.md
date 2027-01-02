@@ -1,0 +1,1 @@
+Fetch fait : origin/master est toujours d7cbb4149e, aucun commit Prompt 2 visible. Les trois checks optional_chain viennent de passer avec compiler Release courant; reprends lot 100, et suspends de nouveau si origin avance réellement.

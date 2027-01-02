@@ -39,6 +39,8 @@ struct SceneComparison
     diffSources:     [2] Texture
     diffFrames:      [2] u64
     diffAligned:     bool
+    diffError:       String // Why the difference view has nothing to show, empty when it does.
+    diffBudget:      u64    // Memory a difference may take, in bytes. Zero follows the machine.
     captions:        Array!{*ViewerFileCaption}
     closeButtons:    Array!{*IconButton}
     vectors:         [2] ComparedDrawing

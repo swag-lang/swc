@@ -93,6 +93,8 @@ struct GlyphDetails
     characters:   Array!{rune}     // Characters the selected map draws with it, the first one first.
     record:       GlyphRecord
     advance:      u16
+    ascender:     s16     // The face's ascender and descender, in font units; the latter is negative.
+    descender:    s16
     hasVertical:  bool     // Whether the face states vertical metrics.
     advanceY:     u16
     topBearing:   s16
@@ -154,7 +156,9 @@ impl GlyphDetails
             result.characters.add(shared.character)
         }
 
-        result.advance = catch face.getAdvanceWidth(index) orelse 0
+        result.advance   = catch face.getAdvanceWidth(index) orelse 0
+        result.ascender  = face.ascender
+        result.descender = face.descender
         let vertical = catch face.getVerticalMetrics(index) orelse null
         if vertical
         {
@@ -173,11 +177,13 @@ impl GlyphDetails
         return result
     }
 
-    // Returns the box the drawing covers: the ink, the advance and the baseline.
+    // Returns the box the drawing covers: the ink, the advance, the baseline and the face's height.
     mtd const extent()->GlyphBounds
     {
-        return {Math.min(0, .ink.xMin), Math.min(0, .ink.yMin),
-                Math.max(cast(f32, .advance), .ink.xMax), Math.max(0, .ink.yMax)}
+        return {Math.min(0, .ink.xMin),
+                Math.min(0, .ink.yMin, cast(f32, .descender)),
+                Math.max(cast(f32, .advance), .ink.xMax),
+                Math.max(0, .ink.yMax, cast(f32, .ascender))}
     }
 
     // Returns how many stored points lie on the curve.
@@ -201,6 +207,8 @@ struct GlyphDrawing
     width:  f32                        // Frame width.
     height: f32                        // Frame height.
     baseline, origin, advance: f32     // Frame positions of the baseline, the pen and the next pen.
+    ascender, descender:       f32     // Frame positions of the face's two vertical metrics.
+    box:                       Math.Rectangle     // The bounding box of the ink, in frame coordinates.
     shown:  bool                       // Whether there is an outline to draw.
 }
 
@@ -232,6 +240,12 @@ impl GlyphDrawing
         result.origin   = left
         result.advance  = left + details.advance * scale
         result.baseline = base
+        result.ascender  = base - details.ascender * scale
+        result.descender = base - details.descender * scale
+        result.box       = {left + details.ink.xMin * scale,
+                            base - details.ink.yMax * scale,
+                            (details.ink.xMax - details.ink.xMin) * scale,
+                            (details.ink.yMax - details.ink.yMin) * scale}
 
         // Path positions come in 26.6 font units, with y growing upward.
         let unit  = scale / 64
@@ -290,6 +304,18 @@ impl GlyphDrawing
             return
         }
 
+        // The side bearings are the room between the pen positions and the ink; a negative one
+        // overhangs, and is tinted just the same.
+        let tint = mark.withAlphaF32(0.12)
+        let tall = .descender - .ascender
+        for bearing in [[.origin, .box.x], [.box.right(), .advance]]
+        {
+            painter.fillRect({x + Math.min(bearing[0], bearing[1]), y + .ascender, Math.abs(bearing[1] - bearing[0]), tall}, tint)
+        }
+
+        painter.fillRect({x, Math.round(y + .ascender), .width, 1}, guide)
+        painter.fillRect({x, Math.round(y + .descender), .width, 1}, guide)
+        painter.drawRect({x + .box.x, y + .box.y, .box.width, .box.height}, mark.withAlphaF32(0.45))
         painter.fillRect({x, Math.round(y + .baseline), .width, 1}, guide)
         painter.fillRect({Math.round(x + .origin), y, 1, .height}, guide)
         painter.fillRect({Math.round(x + .advance), y, 1, .height}, guide)

@@ -324,6 +324,7 @@ struct Texts
     ar_Linker:     string = "Linker directory"      // Group of a symbol index member.
     ar_LinkerDesc: string = "which member defines which symbol"     // Meaning of a symbol index.
     ar_LongNames:  string = "Long names"            // Member holding the long file names.
+    ar_Name:       string = "Name"                  // Row giving a name stored before a member.
     ar_Modified:   string = "Modified"              // Row giving a member timestamp.
     ar_Mode:       string = "Mode"                  // Row giving the member file mode.
     ar_Owner:      string = "Owner"                 // Row giving the member user and group.
@@ -355,6 +356,8 @@ struct Texts
     mo_FatDesc:      string = "one image per architecture"        // Meaning of a universal binary.
     mo_Protection:   string = "maximum %, initial %"              // Page protection of one segment.
     mo_Slice:        string = "slice %"                           // Label of one architecture slice.
+    mo_Signature:    string = "Code signature"                    // Range holding the stored signature.
+    mo_SignatureOutside: string = "the code signature range leaves the image"     // Broken command.
 
     zip_Directory:     string = "Central directory"                  // Group of the archive index.
     zip_DirectoryDesc: string = "what the archive says it holds"     // Meaning of the central directory.
@@ -366,6 +369,7 @@ struct Texts
     zip_Encrypted:     string = "encrypted"                          // Entry whose payload is protected.
     zip_Folder:        string = "folder"                             // Entry that holds no payload.
     zip_NoDirectory:   string = "no central directory was found"     // Broken or split archive.
+    zip_BadEnd:        string = "the end records do not agree with the file"     // Damaged or split archive.
 
     wasm_Module:    string = "WebAssembly module"     // Format name of a Wasm module.
     wasm_Custom:    string = "Custom section"         // Group of a non-standard section.
@@ -373,6 +377,14 @@ struct Texts
     wasm_Table:     string = "table"                  // Import or export of a table.
     wasm_Memory:    string = "memory"                 // Import or export of a memory.
     wasm_Global:    string = "global"                 // Import or export of a global.
+    wasm_Tag:       string = "tag"                    // Import or export of an exception tag.
+    wasm_Initial:   string = "Initial"                // Row giving the initial size of a memory.
+    wasm_Maximum:   string = "Maximum"                // Row giving the largest size of a memory.
+    wasm_NoMaximum: string = "none"                   // Memory without a declared maximum.
+    wasm_Pages:     string = "% pages"                // Size of a memory.
+    wasm_PageRange: string = "% / % pages"            // Initial and maximum size of a memory.
+    wasm_PageMinimum: string = "% pages, no maximum"  // Memory without a declared maximum.
+    wasm_ImportCut: string = "an import runs past its section or has an unknown kind"     // Broken import.
     wasm_Malformed: string = "the section chain stops before the end of the module"     // Broken module.
 
     riff_Container: string = "RIFF container"     // Format name of a RIFF file.

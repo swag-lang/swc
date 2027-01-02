@@ -260,7 +260,13 @@ impl Panel
         for ref entry, index in .document.entries
         {
             let parent = entry.parent == Swag.U64.Max ? null : .rows[entry.parent]
-            let line   = .list.createLine(previewText(.document.spelling(entry.keyStart, entry.keyEnd)), parentLine: parent)
+            var label  = previewText(.document.spelling(entry.keyStart, entry.keyEnd))
+            if entry.element != Swag.U64.Max
+            {
+                label += Format.toString(" [%]", entry.element)
+            }
+
+            let line   = .list.createLine(label, parentLine: parent)
             line.level     = Math.min(line.level, 16)
             line.userData0 = cast(*void, index + 1)
             .rows.add(line)

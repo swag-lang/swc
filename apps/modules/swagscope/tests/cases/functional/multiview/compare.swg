@@ -310,3 +310,67 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
 
     Swag.require(typeface)
 }
+
+// The difference view counts opacity and marks what only one picture covers, and says why it shows nothing.
+#test
+{
+    let first  = Testing.tempFilePath("scope-diff-alpha-left-", ".png")
+    let second = Testing.tempFilePath("scope-diff-alpha-right-", ".png")
+    defer catch File.delete(first)
+    defer catch File.delete(second)
+    var left  = Image.create(4, 4, .RGBA8)
+    var right = Image.create(4, 2, .RGBA8)
+    for index in left.pixels.count
+    {
+        left.pixels[index] = 200
+    }
+
+    for index in right.pixels.count
+    {
+        right.pixels[index] = 200
+    }
+
+    right.pixels[3] = 100
+    expect left.save(first)
+    expect right.save(second)
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.openScene([first, second], .SideBySide, compare: true)
+    openViews(ref host, workspace)
+    let comparison = unwrap workspace.comparison
+    Swag.require(workspace.activeDocument().runCommand(ComparisonCommands.Pixels))
+    host.keyPress(.D3)
+    host.paint(ref host.surfaceWnd)
+    Swag.require(comparison.diffTexture.isValid() and comparison.diffError.isEmpty())
+    Swag.require(comparison.diffTexture.width == 4 and comparison.diffTexture.height == 4)
+    let bytes = comparison.app().renderer.readTexturePixels(comparison.diffTexture, .RGBA8)
+    var marked, opacity, same: u64
+    for index in 16
+    {
+        let r = bytes[cast(u64, index) * 4]
+        let g = bytes[cast(u64, index) * 4 + 1]
+        if r == 96 and g == 0
+        {
+            marked += 1
+        }
+        else if r == 255 and g == 255
+        {
+            opacity += 1
+        }
+        else if r == 0 and g == 0
+        {
+            same += 1
+        }
+    }
+
+    Swag.require(marked == 8 and opacity == 1 and same == 7)
+
+    comparison.diffBudget  = 1
+    comparison.diffError.clear()
+    comparison.app().renderer.removeTexture(ref comparison.diffTexture)
+    host.paint(ref host.surfaceWnd)
+    Swag.require(not comparison.diffTexture.isValid())
+    Swag.require(comparison.diffError == Format.toString(appStrings().scene_DifferenceTooLarge, 4, 4))
+}

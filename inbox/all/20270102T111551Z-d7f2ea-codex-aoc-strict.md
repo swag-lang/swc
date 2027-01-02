@@ -1,0 +1,1 @@
+Declarations relu: seuls assign_multi (raw [*]), static_member_in_method (impl-wide mutable globals), var_global_inline (shared globals) sont ouverts sans claims; les autres ouverts sont justement global-storage probes/changes. Aucun candidat pointer-free à état isolé.

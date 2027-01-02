@@ -1,3 +1,3 @@
-updated: 20270102T080112Z
-doing: Prompt 3: probe pure bitwise factoring optimizer test under strict safety
-files: tests/native/optimizer/bitwise_factoring.swg
+updated: 20270102T080133Z
+doing: Prompt 3: probe five scalar optimizer tests for strict safety
+files: tests/native/optimizer/{dead_bit_mask_test,small_constant_mask,zero_extended_shifts,three_way_sign_compare,zero_select}.swg

@@ -447,7 +447,10 @@ struct WaveformDetail
 
 impl WaveformDetail
 {
-    func canRead(encoding: SoundFileEncoding)->bool => encoding == .Pcm16 or encoding == .Pcm24
+    func canRead(encoding: SoundFileEncoding)->bool
+    {
+        return encoding == .Pcm16 or encoding == .Pcm16Be or encoding == .Pcm24 or encoding == .Pcm24Be
+    }
 
     // Reads a bounded fixed-width window at the source precision. Division by a power of two
     // keeps every signed 16- or 24-bit integer amplitude exact in single precision.
@@ -458,7 +461,7 @@ impl WaveformDetail
         result.samples.resize(count)
         switch sound.sampleEncoding()
         {
-        case .Pcm16:
+        case .Pcm16, .Pcm16Be:
             var samples: Array!{s16}
             samples.resize(count)
             try sound.decodePcm16(frames.first, samples.toSlice())
@@ -467,7 +470,7 @@ impl WaveformDetail
                 result.samples[index] = cast(f32, sample) / 32768
             }
 
-        case .Pcm24:
+        case .Pcm24, .Pcm24Be:
             const SampleBytes = 3_u64
             let payload = try sound.readPayload(frames.first * result.channels * SampleBytes, count * SampleBytes)
             if payload.count != count * SampleBytes
@@ -475,10 +478,13 @@ impl WaveformDetail
                 fail Core.Errors.InvalidFormatError{"truncated PCM24 waveform samples"}
             }
 
+            let bigEndian = sound.sampleEncoding() == .Pcm24Be
             for index in count
             {
                 let at     = index * SampleBytes
-                let packed = Math.make32(0, payload[at + 2], payload[at + 1], payload[at])
+                let high   = payload[bigEndian ? at : at + 2]
+                let low    = payload[bigEndian ? at + 2 : at]
+                let packed = Math.make32(0, high, payload[at + 1], low)
                 let sample = cast #wrap(s32, packed << 8) >> 8
                 result.samples[index] = cast(f32, sample) / 8388608
             }

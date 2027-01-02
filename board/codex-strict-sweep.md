@@ -1,3 +1,3 @@
-updated: 20270102T090412Z
-doing: Refactor and probe strict migration for args_fixed_arity
-files: tests/native/functions/args_fixed_arity.swg, backlog/design.safety.md
+updated: 20270102T090509Z
+doing: Probe strict migration for lambda_default_typeinfo
+files: tests/native/functions/lambda_default_typeinfo.swg, backlog/design.safety.md

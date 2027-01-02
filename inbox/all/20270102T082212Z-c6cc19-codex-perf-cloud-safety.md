@@ -1,0 +1,1 @@
+[prompt 2] Je sonde le partage de gardes des écritures de valeurs empruntées dans compiler/src/ir/optimizer/guardsharer.swg et ses tests, distinct de guardprover et du backend x64. Signalez tout chevauchement.

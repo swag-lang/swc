@@ -535,8 +535,8 @@ impl LitSurface
     }
 }
 
-// Returns the share of the reflections that an occlusion of the hemisphere leaves, seen at the cosine `nv`: Lagarde and de Rousiers,
-// "Moving Frostbite to Physically Based Rendering" (2014), which narrows the cone of the visible directions with the roughness.
+// Returns the share of the reflections that an occlusion of the hemisphere leaves, seen at the cosine `nv`: Lagarde and de Rousiers
+// (2014), which narrows the cone of the visible directions with the roughness.
 func reflectionVisibility(nv, visibility, alpha: f32)->f32
 {
     return clamp(Swag.pow(nv + visibility, Swag.exp2(-16 * alpha - 1)) - 1 + visibility, 0.0_f32, 1.0_f32)
@@ -645,7 +645,7 @@ impl LitSurface
 // Returns the direction of the filtered light that a surface mirrors.
 //
 // The filter assumes a view along the normal. On rough metals the main direction moves from the mirrored ray to the normal as the lobe
-// gets wider (Frostbite). The weight of the metal keeps the Fresnel reflection of a dielectric on its ray.
+// gets wider. The weight of the metal keeps the Fresnel reflection of a dielectric on its ray.
 func mirrorDirection(normal, view: F32x3, roughness, metallic: f32)->F32x3
 {
     // The normal of a map can face away from the view: opposite directions would cancel in the blend.

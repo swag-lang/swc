@@ -26,7 +26,7 @@ enum ToneMapper
 // A scale of one shows scene values as they are, which suits the relative light units of the
 // renderer's default lighting. [[Prism.Exposure.fromCamera]] and [[Prism.Exposure.fromEv100]]
 // derive the scale from a physical camera, for scenes lit in photometric units, with the
-// saturation-based sensitivity model of ISO 12232 used by Frostbite and Filament.
+// saturation-based sensitivity model of ISO 12232.
 struct Exposure
 {
     public scale: f32 = 1     // Factor applied to scene radiance, positive.

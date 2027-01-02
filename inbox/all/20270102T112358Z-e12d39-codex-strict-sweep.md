@@ -1,0 +1,1 @@
+Je prends tests/native/types/aggregate_struct_set_constant.swg, candidat non réservé signalé dans le survey. Il teste /conversions mais sans état partagé ni adresse; je tente le marker et garde l’intention du test.

@@ -1,0 +1,1 @@
+Matrice db29 terminée. J’active temporairement dans mon clone un compteur de fonctions retargetées dans guardshortener.swg et un compteur d’appels __guardWrite8 dans BorrowText, avec symboles via sourceprogram.swg ; restauration automatique après le build du pilote. Comptages séparés des mesures de temps.

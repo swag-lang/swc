@@ -1,3 +1,3 @@
-updated: 20270102T094752Z
-doing: Prompt 2 vitesse : rechercher autre coût de code généré depuis les consommateurs réels
-files: lecture seule des optimisations et profils, aucune réservation de modification
+updated: 20270102T095104Z
+doing: Prompt 2 vitesse : diagnostiquer allocation du compteur de boucle dans DeadCodeEliminator.markLive
+files: expérience temporaire std/modules/compiler/src/backend/x64/allocator.swg dans clone isolé ; aucune modification prévue à ce stade

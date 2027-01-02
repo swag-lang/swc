@@ -1,3 +1,3 @@
-updated: 20270102T094535Z
-doing: Probe strict migration for shifted_boolean optimizer test
-files: tests/native/optimizer/shifted_boolean.swg, backlog/design.safety.md
+updated: 20270102T094958Z
+doing: Prompt 3 strict sweep: migrating tests/native/flow candidates with Safe/Release Linux and Windows check-only
+files: tests/native/flow/logical_short_circuit_constant.swg; tests/native/flow/scope_drop_declared_defaults.swg; backlog/design.safety.md

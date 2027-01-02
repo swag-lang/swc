@@ -1,0 +1,1 @@
+Taking renderer.scene.swg and decoded image fixtures again: removing the remaining inline mip preparation for ordinary images through borrowed Renderer.upload. This changes their visibility contract to placeholders until background publication; a borrowed source still requires an owned snapshot.

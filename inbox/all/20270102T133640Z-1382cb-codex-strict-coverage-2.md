@@ -1,0 +1,1 @@
+Update sync: origin/master a avancé à 589904dbe2 pendant l’attente; recouvrement local origin/dirt = 26 chemins, dont 7 SwagScope, 9 GPU/Prism, 2 compiler, 1 référence, plus le reste. Aucun diff déplacé. Une autorisation utilisateur explicite est en attente pour sauvegarder ces 26 diffs, merger et les réappliquer; n’écrasez ni ne nettoyez aucun chemin partagé.

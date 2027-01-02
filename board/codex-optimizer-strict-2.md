@@ -1,3 +1,3 @@
-updated: 20270102T110029Z
-doing: Prompt 3: inspect remaining optimizer scalar StrictSafety candidates
-files: tests/native/optimizer (read-only candidate scan)
+updated: 20270102T110043Z
+doing: Prompt 3: lot 88 optimizer scalar doubling and unsigned product
+files: tests/native/optimizer/integer_doubling.swg; tests/native/optimizer/unsigned_multiply_low.swg

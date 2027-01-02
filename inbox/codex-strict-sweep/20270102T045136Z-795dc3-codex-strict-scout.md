@@ -1,0 +1,1 @@
+I am not claiming any GPU source or checker API. I only propose the independent one-file test pipeline.cookerror.swg; it does not exercise ComputeContext. I will tell the owner to confirm the exact file with you before editing if your reservation includes broader GPU tests.

@@ -75,23 +75,13 @@ are separate product capabilities.
 ### app.scope.viewers.002 — Paginate additional Scope formats
 
 - Tags: #feature #pdf #office
-- Evidence: Print paginates PDF, source text and hexadecimal documents. An active XLSX or ODS
-  worksheet can print its visible saved values in labelled grid bands using the shared page ranges.
-  Workbook-authored print settings remain in app.scope.xlsx.028. PPTX and ODP slides and ODG pages
-  print at their authored size or fit to the selected paper, with ranges shared by preview and PDF
-  export. DOCX, ODT and the displayed HTML file reflow across the selected paper using inline
-  styles and embedded images. The shared PDF export stores raster pages. A local link followed in
-  HTML prints the file being viewed, with Reader View applied when enabled. Markdown uses the
-  same paper and page ranges for headings, lists, emphasis, code and tables. It projects up to
-  1 MiB of source, represents formulas as source text and uses alternative text for images
-  without embedded data.
-  Subtitle tracks print all decoded cues with their entry and exit times in shared page ranges.
-  The text projection uses at most 1 MiB and leaves authored styling and annotations for a
-  separate slice. RTF reflows its supported formatted document for printing, including embedded
-  images. A loaded document remains the print source if the file changes afterward; an integration
-  test exports only page 2 and checks the rendered PDF contains the authored green text.
-  Pictures print at their full resolution in the shown orientation. EPUB, comics, tables,
-  notebooks, structured binary reports and the other readers print only an image of the visible view.
+- Evidence: Print paginates PDF, source text, hexadecimal, XLSX and ODS worksheets, PPTX, ODP and ODG
+  pages, DOCX, ODT, RTF, HTML, Markdown and subtitle cues, and pictures print at full resolution.
+  EPUB, comics, tables, notebooks, binary reports and the other readers print only an image of the
+  visible view (`viewerprinting.swg`). The Markdown projection reads up to 1 MiB of source, keeps
+  formulas as source text and replaces images without embedded data by their alternative text.
+  Subtitle printing uses at most 1 MiB and drops authored styling and annotations. PDF export stores
+  raster pages. Workbook-authored print settings are app.scope.xlsx.028.
 - Next: paginate EPUB, comics and tables, then the other readers that print their visible view. Qualify authored Word and Writer page settings,
   bounded local resources and print styles for HTML, and formula layout for Markdown.
 - Done when: each of those viewers can preview and print a range spanning content beyond
@@ -101,19 +91,10 @@ are separate product capabilities.
 ### app.scope.viewers.003 — Per-file viewer state is incomplete or pixel-based
 
 - Tags: #feature #ui
-- Evidence: EPUB saves a reading line and PDF saves a point on the page. A comic resumes its
-  page and reading direction for the same archive revision, independently of viewport size.
-  Hexadecimal inspection restores its first visible byte and caret across reflow, automatic reload
-  and Resume when the opened revision still matches. The HTML reader saves a logical text
-  position for the original file across reflow. A local navigation target or a replacement
-  with a different native version cannot inherit that position from the original file.
-  PPTX, ODP and ODG restore the current page across viewport changes and resume it for the same
-  file revision. A package changed during decoding cannot acquire a saved reading position.
-  Video applies its saved timeline position and playback speed after the decoder opens the
-  original native revision. A byte-identical replacement starts without that saved position.
-  Sound resumes at the saved decoded sample frame when the playback stream opens the same
-  revision. Linked scenes continue to synchronize their timelines in seconds.
-  Other readers still use scroll pixels or child-index paths where logical addresses are absent.
+- Evidence: `ViewerReadingState` keeps logical positions for PDF, EPUB, HTML, comics, hexadecimal,
+  presentations and drawings, sound, MIDI and video. Text, code, Markdown, DOCX, ODT, RTF, tables,
+  notebooks and archives still use scroll pixels found by child-index paths. It records no active
+  worksheet for XLSX or ODS. No command resets saved viewer preferences.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.
 - Done when: viewers with logical addresses recover them across reflow, obsolete identity cannot
@@ -122,22 +103,11 @@ are separate product capabilities.
 ### app.scope.viewers.004 — Long viewer operations have no common progress and cancellation contract
 
 - Tags: #feature #refactor #design #robustness #concurrency
-- Evidence: `Viewer.LifecycleApi` lets a loading viewer report a phase and determinate or
-  indeterminate progress to the host. PDF reports bytes copied into its private snapshot, followed
-  by structure indexing and first-page rendering. A cancelled snapshot retires without an error.
-  Picture distinguishes the early RAW preview phase from full decoding. A preview from a retired
-  image request cannot publish into the replacement viewer. EPUB reports package indexing and
-  measures resource extraction in uncompressed bytes against the package total. Closing or
-  replacing the reader cancels between resources and retires its temporary folder. Comics
-  distinguish archive indexing from first-page decoding and retire cancelled opening work. Page
-  turns after opening use the normal reader surface. PPTX, ODP, ODG and FODG report package
-  indexing while the opening worker runs and check cancellation before scanning and between
-  pages. Replacing the reader retires the old opening work without publishing a deck or error.
-  MIDI reports document indexing during its background read and clears progress after publication.
-  Video reports container opening then first-frame decoding, and clears progress after the picture
-  reaches the view.
-- Next: adopt progress for other long viewer operations and define shared cancellation actions,
-  partial-publication rules and terminal statuses for parsing, analysis and rendering.
+- Evidence: `Viewer.LifecycleApi.readLoadingProgress` names a phase for PDF, images, EPUB, comics,
+  PPTX, ODP, ODG, MIDI, video and 3D models. The table, XLSX, ODS, DOCX, ODT, RTF, archive, sound,
+  text, Markdown, binary, notebook, subtitle, trace, hex and font readers report none.
+- Next: adopt progress for the long operations of the other readers, and define shared cancellation
+  actions, partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old
   work promptly, the overlay names the current phase, and cancellation never becomes an error.
 - Related: std.gui.pdf.029
@@ -152,7 +122,7 @@ are separate product capabilities.
   previous byte. Follow Log advances from the tail after a verified append. Scrolling away keeps
   the reading position on reload. A rewrite with a larger size remains ordinary growth.
 - Next: let other viewers declare reload, append-following, or labelled snapshot behavior. Extend
-  following beyond the current log bound via a revision-aware streaming cursor.
+  following beyond the fixed 1 MiB `AppendVerificationLimit` with a revision-aware streaming cursor.
 - Done when: atomic replacement, append, truncation, deletion and permission loss are
   distinguished, reload preserves a valid logical position, and each reader states whether
   live following is supported.
@@ -180,20 +150,10 @@ are separate product capabilities.
 ### app.scope.viewers.007 — Expose a semantic model for custom-painted viewers
 
 - Tags: #feature #ui #a11y #audio #video
-- Evidence: the hexadecimal grid exposes visible rows and bytes through `Gui.Accessibility.ISource`.
-  Stable byte keys keep the focused cell addressable across scrolling. The model exposes byte
-  values, characters, the caret and selection, and uses the grid's existing focus, selection and
-  copy operations. The font character map exposes the active face, visible Unicode cells and
-  selected character, including the focused cell when it scrolls offscreen. Native tests exercise
-  selection, arrow navigation, copy and revision changes across font faces. The image surface
-  exposes its file name, dimensions, current page or frame number and the available Lens actions.
-  Shift plus the arrow keys pans the picture. Native tests cover zoom, panning, rotation and
-  page navigation. The MIDI piano roll exposes its note grid through the same semantic source in
-  the Piano Roll mode, with accessible note names and track, pitch, onset, duration and velocity.
-  Keyboard navigation selects notes and updates the focused note; a release test samples the
-  rendered selected note where two notes overlap.
-- Next: expose the semantic models through the platform bridge in platform.portability.048.
-  Add models and keyboard fixtures for waveforms and video overlays.
+- Evidence: the hexadecimal grid, MIDI piano roll, image surface and font character map and details
+  implement `Gui.Accessibility.ISource`. The sound waveform and the video surface do not.
+- Next: add models and keyboard fixtures for waveforms and video overlays, then expose the models
+  through the platform bridge in platform.portability.048.
 - Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
   focus order is stable, animation and playback state are announced without flooding, and the
   shipped platform bridge exposes the same model.
@@ -201,12 +161,8 @@ are separate product capabilities.
 
 | Viewer surface | Semantic children and values | Keyboard operations to expose |
 | --- | --- | --- |
-| Image canvas | Graphic with file name and dimensions, plus separately named zoom and transform controls. For a sequence, report the current frame or page and total. | Pan and zoom, fit or restore size, visit another frame, invoke named transforms. |
 | Audio waveform | Timeline with duration, playhead and selected interval. Give visible markers their names and times. | Seek, change the selected interval, move to a marker, play or pause, adjust volume. |
-| MIDI piano roll | Grid of time and pitch with virtual note children. Each note exposes its track, pitch or drum name, onset, duration, and velocity. | Move by time and pitch, reach notes in a track, select a note, play or pause. |
-| Font character map | Grid of glyph cells with Unicode code point, name, and selected state. Name the active face separately. | Move by cell, row, or page, find a code point, copy the selected character, switch face. |
 | Video surface | Graphic with title and frame dimensions, alongside a timeline, transport controls, and a named caption track when present. | Play or pause, seek or step a frame, adjust volume, select captions, enter or exit full screen. |
-| Hexadecimal grid | Virtual rows keyed by file offset. Each byte exposes its offset, value, and displayed character through one cell. Provide the caret and selected byte interval. | Move by byte, row or page, extend the selection, go to an address, copy in the chosen format. |
 
 Expose visible children and keep the focused item addressable when it scrolls out of view. Derive
 each child's identity from its logical address and its bounds from the current layout. Use the same
@@ -216,26 +172,9 @@ immediately, and coalesce elapsed-time updates independently of painting.
 ### app.scope.viewers.008 — Viewer commands need consistent discovery and state
 
 - Tags: #refactor #ui
-- Evidence: Keyboard Shortcuts lists application commands and named actions in the active viewer.
-  First and last destinations in presentations, drawings and comic books share availability with
-  their navigation keys. Sound exposes volume and restart, and its seek actions share button
-  availability. HTML exposes Reader View for rebinding. MIDI exposes vertical zoom in the Piano
-  Roll with the same bounds as the keyboard and wheel. The commands are unavailable in Tracks view.
-  Video Save Frame now shares
-  one paused-frame predicate across its named action, popup and save guard; a functional test
-  checks the popup row enabled while paused and disabled during playback. Other compact-menu
-  and pointer actions still need common applicability. Hex Copy Bytes, Copy Text and Copy Dump
-  publish the same no-selection disabled state to their named actions as the lens and toolbar.
-  Video Copy Frame shares its availability across the named action, popup and export guard, including
-  missing frames and an export already in progress.
-  Video Inspect Frame shares its no-frame disabled state across the named action and popup.
-  Image Previous and Next actions follow the same host-navigation availability state as their buttons.
-- The GUI command route accepts command-line tokens through `Core.CommandLine.parse`.
-  Workbook sheets and pivots, search matches and their context, viewer destinations, font faces,
-  model rendering and animation settings, hexadecimal reading and analysis options, Markdown
-  reading preferences, reader zoom levels, MIDI options, and film frame, track, speed, volume and
-  subtitle appearance choices use that route. A test browses each bundled viewer and checks that
-  every listed action has an identifier resolvable by the active viewer window.
+- Evidence: Keyboard Shortcuts lists application commands and the named actions of the active viewer,
+  and the command route resolves them with typed arguments. Some compact-menu, key and pointer
+  actions still call the viewer operation directly, without the applicability of a named command.
 - Next: align viewer-specific navigation keys and direct pointer actions with the named commands
   where they still call the underlying viewer operation.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
@@ -276,18 +215,10 @@ immediately, and coalesce elapsed-time updates independently of painting.
 ### app.scope.viewers.011 — Attacker-controlled decoders share the application process
 
 - Tags: #feature #security #robustness
-- Evidence: every registered viewer is a direct function callback compiled into `swagscope.exe`.
-  A malformed image, font, document, archive, or media stream therefore reaches its decoder in the
-  process that owns the window, history, clipboard access, and ordinary user token. Read-only and
-  offline prevent intentional document actions, but they do not contain a parser defect. A
-  disposable Linux x86-64 Release worker decoded a checked-in QOI fixture with `Pixel.Image.decode`
-  and verified exact pixels. A scratch C helper enforced syscall and resource limits before the
-  parser ran. The proof exercised bounded host reads, file and network denial, process creation
-  denial, CPU and address-space limits, rejected protocol messages, controlled exit, and
-  cancellation of one job while a sibling decoded. Swag Scope Release for Linux x86-64 now has
-  a private QOI worker mode in the same executable. It accepts bounded byte-range replies and
-  publishes pixels only after checking the versioned result. Native integration tests exercise
-  that mode alongside the normal application startup.
+- Evidence: every registered viewer decodes in the process that owns the window, history, clipboard
+  and user token, so read-only and offline do not contain a parser defect. Swag Scope for Linux
+  x86-64 has a sandboxed QOI worker mode (`viewers/image/worker*.swg`) with integration tests, but
+  the application never launches or supervises it.
 - Next: supervise this worker from Scope and opt a bounded QOI preview into the isolated route.
   Verify cancellation and failure publication through the live reader.
 - Done when: decoder crash, hang, resource exhaustion, and malformed output cannot terminate or
@@ -312,13 +243,11 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.013 — Recognize more media from a bounded file prefix
 
 - Tags: #feature #audio #video #image
-- Evidence: raster, video and sound registries can all route distinctive signatures without a
-  claimed extension. Video covers AVI and Y4M by content. ISO-BMFF files qualify when their first
-  4,096 bytes contain a complete file type and movie box with a supported video track. Audio-only,
-  HEIF and AVIF files retain their existing routes. Matroska and WebM qualify with a complete
-  Tracks element in the same prefix. Playable picture tracks route to Video, and playable sound
-  routes to Sound when the picture is unavailable. The extension-based worker also checks track
-  metadata farther into a `.mkv` or `.webm` file.
+- Evidence: the picture, video and sound registries route distinctive signatures without a claimed
+  extension. The video probe reads 4,096 bytes and covers Y4M, AVI, ISO-BMFF with a supported video
+  track, Matroska and WebM, FLV, ASF, MXF, IVF, AV1 OBU, MPEG-4 Part 2, MPEG program and transport
+  streams. Raw H.264, H.265 and Motion JPEG readers implement no signature probe, and metadata
+  beyond the prefix is found only for claimed extensions.
 - Next: compare the remaining extension-only variants, including metadata outside the prefix.
   Keep ambiguous input available through extension or manual selection.
 - Done when: recognizable variants open through their offered viewer after renaming, and tests
@@ -328,19 +257,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.014 — Verify the standalone Windows release
 
 - Tags: #test #validate #windows #build
-- Evidence: the Linux Release executable opens all registered viewer fixtures with only system
-  libraries in an isolated offline run. The [Windows artifact audit](../tools/apps/swagscope/audit-release.py)
-  checks an otherwise empty staging directory and validates normal and delay-loaded PE imports.
-  Its staging command checks a temporary copy before creating a new release directory.
-  A 27,330,560-byte Windows x64 Release at `f998fe45dc` passed this audit. Its sole
-  `swagscope.exe` opened fixtures for all 26 registered readers under Wine 10 in an isolated
-  network namespace with no prior Scope profile. The test used a virtual audio output.
-  The executable SHA-256 was
-  `eabfffe2527c9afd7dedceeda3231ce7202cb7eb42146d0a5744e5b814cb3477`.
-  A 27,988,992-byte x64 Release at `9e1c5ecd6b` repeated the same audit and all
-  26 openings after rebuilding the Windows compiler at `bfe2eba2c9`. It imports 13
-  allowed system libraries and has SHA-256
-  `04dabbf202da9ad2dbb65350e02ec74369972fbfb5edac3c4b1a58144b134560`.
+- Evidence: the [Windows artifact audit](../tools/apps/swagscope/audit-release.py) checks an otherwise
+  empty staging directory and the PE imports. An x64 Release at `9e1c5ecd6b` passed it and opened
+  the 26 readers then registered under Wine 10 without network. The registry now holds 29, and no
+  release gate runs the audit.
 - Next: repeat the audit and opening checks on clean offline Windows, including after a reboot,
   and wire the import and single-file checks into the release gate. Keep any parser worker
   as a mode of the same executable.
@@ -353,9 +273,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 - Tags: #feature #optim #ui #office #archive
 - Evidence: every registered reader draws its own thumbnail in the chosen theme. Rich documents,
-  presentations and workbooks above 16 MiB have none, nor do structured binary reports above 4 MiB
-  and archives above 8 MiB. The archive thumbnail reads ZIP alone. The information sheet scrolls
-  through the first four pages of a selected PDF, while Office documents show one page.
+  presentations and workbooks above a package limit scaled to the machine (16 MiB at least) have
+  none, nor do structured binary reports above a fixed 4 MiB and archives above a fixed 8 MiB. The
+  archive thumbnail reads ZIP alone. The information sheet scrolls through the first four pages of
+  a selected PDF of at most 128 MiB, while Office documents show one page.
 - Next: draw archive thumbnails through the shared archive reader so TAR, 7z, RAR, CAB and ISO show
   their entries. Read the first page of an Office package without a whole-file limit, then give
   the scrollable preview an Office page provider.
@@ -368,23 +289,12 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.017 — Bound regular-expression search in viewer-owned content
 
 - Tags: #feature #optim #security #robustness
-- Evidence: generic file search runs on a cancellable worker with limits for the source, pattern,
-  engine work, and results. Explorer filename filtering uses a single bounded regex budget across
-  the listing. Pattern and work exhaustion are visible separately from an empty result. A Linux
-  Release test measured 1.0 to 1.4 ms from an edit to work exhaustion across twelve runs over
-  1,025 filenames, with painting excluded. Text comparison shares the bounded matcher across
-  the active side. It discards partial results at the work limit and maps accepted spans back
-  to their comparison row. EPUB shares one bounded matcher across the requested book or chapter.
-  It accepts up to 512 pattern bytes and 16,384 expansion units, with 262,144 match steps,
-  8,192 stack entries, 8 MiB of source and 100,000 results. A background task reads the
-  extracted XHTML through regular-file handles in chunks of up to 64 KiB. XHTML offsets remain
-  stable. New queries and cancellation discard obsolete results. The extraction folder stays
-  available until its search task has retired. SubRip and WebVTT search carries the same matcher
-  across decoded cues, with one 8 MiB source budget, 512-byte pattern, bounded engine work and
-  stack, and the shared result cap. Batches publish only after completion, so cancellation or a
-  late work limit discards tentative matches and leaves no partial result visible.
-- Next: apply bounded evaluation to the other viewer-owned paths and measure cancellation from
-  the user's request through file I/O, engine shutdown, and status publication.
+- Evidence: `ViewerRegexSearch` or an explicit `RegExpSearchBudget` bounds file search, Explorer
+  filtering, text documents, comparison, EPUB, HTML, subtitles and table column filters. A viewer
+  without `reportRegexSearch` gets an expression compiled by `collectViewerMatches` with no compile
+  limit and searched with no work or stack budget: table cells, XLSX and ODS, traces and PDF.
+- Next: give that host route and `Gui.PdfView.collectTextMatches` the shared limits and statuses,
+  then measure cancellation from the request through file I/O, engine shutdown and publication.
 - Done when: each search path declares its memory, work, stack, and result limits. Replacement
   cancels obsolete queries within the measured latency, nonzero spans advance deterministically,
   and resource exhaustion has its own status.
@@ -418,24 +328,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.021 — Explain partial, unsupported and damaged content consistently
 
 - Tags: #refactor #robustness #ui
-- Evidence: the shared message distinguishes format errors, unsupported features and limits.
-  The PDF loading worker now gives the foreground or embedded host a structured failure with its
-  category and decoder detail. EPUB also reports structured failures, including its 512 MiB
-  unpacked package limit. Presentation and Draw readers distinguish legacy formats, damaged
-  content and explicit limits and retain the decoder detail. The failure surface keeps a direct
-  hexadecimal choice when several readers are available. The video reader carries its open-error
-  category and decoder detail from the worker into the host; a malformed Y4M test checks the
-  `InvalidContent` category and original parser reason. The table reader uses the same structured
-  handoff for invalid UTF-8 in a CSV file. Archive also reports malformed ZIP open failures with
-  their category and parser detail. XLSX reports a malformed workbook's category and parser detail
-  to its host. Comic reports the category and parser detail for a malformed CBZ to its host.
-  Model reports the category and parser detail for a malformed scene to its host.
-  Subtitle reports the number of malformed or empty cue records skipped during opening in its
-  Information sheet as well as its normalization loss prompt.
-  MIDI preserves the category and parser detail for a malformed
-  score. Font preserves the category and parser detail for a damaged CFF table. Image preserves
-  the category and parser detail for an invalid PNG. Partial content in PDF, Office, RTF and
-  notebooks still uses viewer-specific surfaces.
+- Evidence: `FailureDiagnostic` gives the host a category and decoder detail for most readers.
+  `RichDocumentPage` (DOCX, ODT, RTF, shortcuts), sound, code, binary and some subtitle paths still
+  hand `services.failed` a plain string. Partial content in PDF, Office, RTF and notebooks uses
+  viewer-specific surfaces.
 - Next: adopt structured diagnostics in other readers and define partial and cancelled outcomes
   with locations where available. Let Open With show the claimed format, diagnostic and fallback.
 - Done when: equivalent failures across documents, media and archives give consistent reason,
@@ -446,90 +342,32 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.022 — Qualify additional reader families with representative local files
 
 - Tags: #feature #design #investigate #pdf #office
-- Evidence: PDF and Office readers have dedicated surfaces. Mail, XPS, DjVu, DICOM and common
-  CAD formats do not. File Viewer Plus lists mail, XPS and CAD among its supported families,
-  while SumatraPDF's reader scope includes XPS and DjVu. [File Viewer Plus format list](https://fileviewerplus.com/support/supported_file_formats), [SumatraPDF](https://github.com/sumatrapdfreader/sumatrapdf)
-- Next: compare offline, redistributable examples of RFC 822 mail with attachments, XPS/DjVu,
-  DICOM, Visio/Project and CAD. Record the useful read-only tasks and the parser, navigation,
-  safety and fidelity requirements before selecting any new reader.
+- Evidence: mail, XPS, DjVu, DICOM, Visio, Project and ASCII DXF files have only Text, Code, Archive
+  or optional `Binary` reports, not dedicated reading surfaces. DWG and binary DXF have generic
+  Binary and Hex fallbacks. File Viewer Plus lists mail, XPS and CAD among its families, and
+  SumatraPDF reads XPS and DjVu. [File Viewer Plus format list](https://fileviewerplus.com/support/supported_file_formats), [SumatraPDF](https://github.com/sumatrapdfreader/sumatrapdf)
+- Next: record for each family the useful read-only tasks and the parser, navigation, safety and
+  fidelity requirements, and decide which gets a reader. Start with XPS: add fitted page
+  navigation, local images and glyphs, and selectable text when Unicode text is available.
 - Done when: each family has a documented route to a named reader backlog or a stated product
   boundary. Its examples identify primary content, navigation and inspectable omissions.
 - Related: app.scope.viewers.009, app.scope.viewers.011
 
-#### Qualification and first reader candidates
+#### Qualification limits
 
-The current registry routes printable `.eml`, `.mht`, `.vdx`, `.mpx` and typical ASCII `.dxf` to
-Text. Project MSPDI `.xml` opens in Code. ZIP signatures send `.xps`, `.oxps` and `.vsdx` to
-Archive, which lists members without interpreting document or page order. Compound `.vsd` and
-`.mpp` reach the Binary OLE signature summary. Binary recognizes DICOM Part 10,
-including files identified by their contents. DjVu, DWG and binary DXF have generic Binary and
-Hex fallbacks. [Reader registry](../apps/modules/swagscope/src/viewerpluginregistry.swg)
-
-Text opens standalone `.eml` by default. The optional Binary report shows the decoded envelope,
-searchable plain-text parts, and attachment names and media types. It shows a byte count when
-the full bounded body decodes. A damaged message retains readable parts and identifies omitted
-or limited content. It reads up to 2 MiB of source, 64 parts, 8 levels of MIME nesting and
-256 KiB of decoded content. Extract Attachments writes the decoded attachments of any mail
-message into a chosen folder, or the `folder:` of the `scope.binary.extractAttachments`
-command: up to 256 files and 64 MiB, existing files kept, and equal names numbered. Explore
-Contents lists the attachments of `.eml`, `.msg` and TNEF files as archive members. Account access, remote resources and active HTML are outside this reader.
-Apple Mail `.emlx` files are read as the same message behind their length line. Outlook `.msg`
-and `.oft` files, and TNEF streams such as `winmail.dat`, open in Binary by default and show the
-same envelope, plain text and attachment groups from their MAPI properties: the subject, sender,
-recipients, sent and received times, the plain text body, and each attachment's name, media type
-and size, including an embedded message's subject. The HTML and compressed RTF bodies are named
-and omitted. A `.msg` is read through the compound file mini stream and regular sector chains, up
-to 64 attachments and recipients. Defer archived HTML resource behavior to
+Current `Binary` coverage and fixture provenance are in the
+[fixture notes](../apps/modules/swagscope/tests/README.md#swag-scope-fixture-sources-and-licences).
+XPS preview stops at filled polygons on the first two pages. DjVu inspection reads structure without
+rendering pages; keep external files and indirect bundles outside the first slice. DICOM previews one
+native monochrome Explicit VR Little Endian frame; keep headerless files, clinical workflows, patient
+data and network retrieval outside. The `.mpp` schedule reader needs a redistributable specimen.
+Keep binary DXF, DWG, external references, 3D and editing outside a first CAD slice. Mail excludes
+account access, remote resources and active HTML; archived HTML resources belong to
 [app.scope.html.004](app.scope.html.md).
-
-The XPS and OpenXPS fixtures have two authored pages with different dimensions and vector
-fills. Their declared reading order reverses the physical ZIP member order. Archive opens by
-default. Binary shows authored page order and dimensions and previews supported filled polygons
-on the first two pages. It names omissions for individual pages and reports malformed or external
-relationships. Next, add fitted page navigation, local images and glyphs, and selectable text
-when Unicode text is available. DjVu Binary inspects a single-page JB2 fixture and a bundled
-version-1 DJVM. It preserves directory page order when physical FORM order differs, and exposes
-page dimensions, resolution and chunk offsets. Inspection is bounded to 128 components and 64
-chunks per page; repeated components, malformed chunks and indirect-directory bundles are named
-without creating invalid pages. DjVuLibre independently verifies decoding. Keep external files
-and indirect bundles outside this slice.
-
-Two original DICOM Part 10 fixtures carry the same generated 32 x 48 grayscale frame in
-Explicit VR Little Endian and Deflated Explicit VR Little Endian. Binary shows file metadata,
-the transfer syntax and selected explicit little-endian image tags with byte offsets. It reports
-the declared location and length of raw pixel data and retains readable metadata after truncation.
-Explicit VR Little Endian adds a grayscale preview of one native 8-bit or 16-bit monochrome
-frame. It uses the first linear window when present, applies linear modality rescaling, honors
-both monochrome polarities and caps the longest preview side at 320 pixels. Other pixel layouts
-retain their readable properties and raw payload range. The deflated input keeps its file
-metadata and a notice about the data set. An independent decoder verified identical source
-pixels in both fixtures. Keep headerless files, clinical workflows, patient data and network
-retrieval outside this slice.
-
-For Visio, reuse the attributed Michael Hahsler CC BY 4.0 presentation in place. The member
-`pptx/chap2-data.pptx!ppt/embeddings/oleObject1.bin` has a Compound File Binary directory entry
-for the `VisioDocument` stream, a 49,664 byte container and a SHA-256 of
-`007e91fe957a03e07ab038ce799d3a28523bce84838feffe1616906dde51e405`. Use it to verify bounded stream
-inventory. Preserve the deck's attribution and verify embedded asset rights before standalone
-redistribution. The separate VSDX fixture contains two named pages with simple labelled shapes
-and a layer. Binary reports authored page order, labels and layers with source ranges, and names
-unsupported shapes or linked resources. Inspection is bounded to 32 pages, 16 labels per page,
-256 KiB per part and 2 MiB of XML. The Project MSPDI XML fixture opens in Code. Its optional Binary
-report shows the saved task outline, dates, predecessors and milestone fields with links to their
-source byte ranges. Inspection accepts up to 1 MiB of XML and 256 tasks. The `.mpp` schedule reader
-still needs a redistributable specimen.
-[Fixture attribution](../apps/modules/swagscope/tests/README.md#swag-scope-fixture-sources-and-licences)
-
-For CAD, the generated ASCII R12 DXF opens as selectable Text. Its optional Binary report exposes
-the saved 120 x 80 model-space bounds, layers, `LINE`, `ARC`, `CIRCLE`, `TEXT` and `SOLID` with
-source ranges, and a fitted 320-pixel preview draws supported model-space geometry. Unsupported
-entities, including external `INSERT` references, remain in the report without drawing. GDAL
-independently reports the five source features and bounds. Keep binary DXF, DWG, external
-references, 3D and editing outside this first slice.
 
 Record each fixture's exact variant, licence, source or generation method and checksum. Keep
 product parsing offline in Swag, and carry the byte limits and cancellation contract from
-[app.scope.viewers.011](app.scope.viewers.md) into any reader work.
+app.scope.viewers.011 into any reader work.
 
 ### app.scope.viewers.023 — Open flat and template OpenDocument files
 
@@ -546,24 +384,13 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 
 - Tags: #test #flaky #linux #3d
 - Owner: the session "Release officielle GitHub", which changes the tests whose result depends on the load.
-- Evidence: 11 tests tagged `integration.renderer.vulkan`, on Linux with the software driver, on one processor and a
-  load of 11 to 25, gave 0 good runs of 20 on b49ca94cdc. The causes found are in the tests:
-  - `modelreopen.swg:42`: its limit is 8 s, and the images need 6 to 13 s. Proven.
-  - `navigation.swg:192`: `awaitRequestedFrame` takes the second image back as the new one, but two requests can already
-    be on their way: a run had asked for 11 and received 9. Proven.
-  - `finishModelNavigation` of `helpers.swg` waits about 1 s, and `completeQueuedViewerFile` gives up after 4096 steps
-    while shaders are still prepared. Proven.
-  - `navigation.swg:45`, `viewer.swg:127` (the same early image) and `viewer.swg:325` (limit of 10 s). Supposed.
-- Evidence: a patch, `viewers024.patch`, is not on master; the user has the file. It waits until `collectedFrame` goes past
-  the `requestedFrame` noted before painting, and replaces the short limits by one of 180 s that only ends a test that
-  hangs. With it, 15 runs of 15 were good, and all the tests of `swagscope` passed on b49ca94cdc in release, and in safe
-  without the goldens. The tests that ask for Vulkan did not run with it in safe, where 3 failed before.
-- Evidence: the same kind of limits remains in `reopenmodelwithprismdefaults.swg` (30 s), `multiview/retirement.swg:9` (5 s)
-  and `closelongfolderplaylist.swg` (30 s a stage, where one took 49 s).
-- Evidence: `viewers024.patch` was not in the repository; the same waits are written. The short limits are now
-  `Threading.waitUntil`, and `showModelFrame` and `awaitRequestedFrame` wait for a frame asked for after the change.
-- Evidence: the tests tagged `integration.renderer.vulkan` were not run.
-- Next: apply the patch or write the same waits, then run these tests in safe too.
+- Evidence: 11 tests tagged `integration.renderer.vulkan`, on Linux with the software driver, on one
+  processor and a load of 11 to 25, gave 0 good runs of 20 on b49ca94cdc, from early images taken for
+  the requested one and from short time limits in the tests. The short limits are now
+  `Threading.waitUntil`, and `showModelFrame` and `awaitRequestedFrame` wait for a frame asked for
+  after the change. The tagged tests have not been run since.
+- Next: run the tests tagged `integration.renderer.vulkan` in release and safe beside other heavy
+  programs (3 failed in safe before the change).
 - Done when: the tests tagged `integration.renderer.vulkan` pass in both configurations beside four other heavy programs.
 
 ### app.scope.viewers.025 — One Wingdings mapping for all office viewers
@@ -639,7 +466,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | --- | --- | --- | --- | --- |
 | Raster | `.bmp` `.gif` `.ico` `.jpg` `.png` `.qoi` `.tga` `.webp` | full | pixel, histogram, comparison, progressive huge-image tools | [app.scope.image.001](app.scope.image.md) |
 | TIFF | `.tif` `.tiff` `.btf` `.tf8` | classic TIFF and BigTIFF strips, tiles and planes, old-style JPEG, with page selection | signed and 32-bit integer samples | [app.scope.viewers.009](app.scope.viewers.md) |
-| Vector | `.svg` | rendered paths, gradients and supported text | masks and filters in a turned view | [std.pixel.image.097](std.pixel.image.md) |
+| Vector | `.svg` | rendered paths, gradients and supported text | — | — |
 | Windows metafiles | `.wmf` `.emf` | placeable and plain WMF, EMF and EMF+ as vector drawings, with pens, brushes, paths, clipping, text and bitmaps | records without an exact drawing | [std.pixel.image.098](std.pixel.image.md) |
 | Metadata | EXIF, ICC, XMP | PNG text and EXIF; JPEG/WebP ICC color space, PCS and `desc`/`mluc` names; namespace-qualified XMP title, creator, description, rights, subject, dates and creator tool | other ICC formats, other XMP schemas, color management | [app.scope.image.003](app.scope.image.md) |
 | Apple icons | `.icns` | Every icon from 1 to 32 bits with its mask, ARGB, PNG and JPEG 2000 entries as sizes of one image | Dark and selected variants, writing | — |

@@ -55,16 +55,17 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
   view, first definitions win, and a distant multiline footnote remains readable after reveal.
 - Related: std.gui.markdown.005
 
-### std.gui.markdown.005 — Navigate Markdown TOC, fragment and footnote targets
+### std.gui.markdown.005 — Navigate Markdown TOC and footnote targets
 
 - Tags: #feature #ui #markdown
-- Evidence: `parseBlocks` turns `[TOC]` into a chunk-local list of ATX heading labels without
-  activation targets. `revealHeading` already reaches unloaded headings by source offset. Footnote
-  markers are styled superscripts and `sigLinkActivated` remains the route for explicit links.
-- Next: build stable targets from the document-wide heading and footnote offsets, then route TOC
-  rows, same-document fragments and footnote backlinks through the existing reveal operations.
-- Done when: ATX and Setext headings, duplicate headings, repeated footnote references and targets
-  outside the resident window all navigate to the correct location and preserve the return point.
+- Evidence: Swag Scope follows heading fragments through `Markdown.headingOffset`, duplicates
+  included, and records the return point. `parseBlocks` still turns `[TOC]` into a chunk-local
+  list of ATX heading labels without activation targets, and footnote markers are styled
+  superscripts with no target or backlink.
+- Next: give TOC rows fragment targets built from the document-wide headings, Setext ones
+  included, then make footnote references and backlinks reveal each other.
+- Done when: TOC rows, repeated footnote references and targets outside the resident window all
+  navigate to the correct location and preserve the return point.
 - Related: std.gui.markdown.004, app.scope.markdown.001
 
 ### std.gui.markdown.007 — Measure CommonMark and GFM conformance
@@ -181,7 +182,8 @@ needs the intermediate text.
 ### std.gui.markdown.017 — Decode every HTML5 entity
 
 - Tags: #bug #dedup #conformance #html #markdown
-- Next: replace the short table of `controls/markdown/text.swg` with the full decoder.
+- Next: replace the short table of `controls/markdown/text.swg` with the full decoder of
+  `controls/html/entity.swg`.
 - Done when: named and numeric references follow CommonMark, `&#0;` included.
 - Evidence: about fifteen names are known.
 - Related: std.core.084

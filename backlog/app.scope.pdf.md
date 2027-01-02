@@ -25,8 +25,8 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
   · [Pro Git PDF](https://github.com/progit/progit2/releases/download/2.1.450/progit.pdf),
   [Adobe PDF Reference 1.6](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.6.pdf).
 - Next: capture relevant selections in PDF history and describe unresolved and unsupported
-  annotations. Preserve string provenance for compressed or repaired link objects. Expose the
-  authored base URI alongside relative references.
+  annotations. Preserve string provenance for compressed or repaired link objects. Show the
+  authored base URI, which `Pdf.Reader.uriBase` already returns, alongside relative references.
 - Done when: returning through search and link history restores the selection saved at each
   position, and invalid or blocked annotation targets can be inspected without running actions.
 
@@ -127,9 +127,10 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
   [Adobe PDF Reference 1.4](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.4.pdf)
   · [Adobe XMP Specification Part 1](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/XMPSpecificationPart1.pdf)
   · [Adobe XMP Specification Part 2](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/XMPSpecificationPart2.pdf)
-- Next: use the shared typed XMP reading from std.gui.pdf.018 to align corresponding properties,
-  decode the packet's character encoding, preserve language alternatives and sequences, and flag
-  disagreements. Offer direct inspection of the complete packet.
+- Next: align corresponding properties through the typed XMP reading of std.gui.pdf.018. The
+  current reader (`readXmp` in `mediainfo.swg`) accepts UTF-8 only and joins the values of an
+  alternative or sequence into one string: decode the other encodings, keep the languages and
+  items apart, and flag disagreements. Offer direct inspection of the complete packet.
 - Done when: a reader can identify each value's source and any disagreement, inspect the
   original packet, and open a file whose optional metadata is absent or unreadable.
 - Related: std.gui.pdf.018

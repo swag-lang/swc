@@ -25,6 +25,7 @@ struct Texts
     ui_ByteOrder:                 string = "Byte Order"                                                                      // Option choosing the byte order of multi-byte values.
     ui_ZoomMenu:                  string = "Zoom…"                                                                           // Tooltip of the zoom value menu.
     ui_Empty:                     string = "This file is empty."                                                             // Message painted when the file has no bytes.
+    ui_FileChanged:               string = "The file changed on disk. It reloads once the change settles."                      // Message painted instead of bytes that are no longer in the file.
     ui_AccessibleRow:             string = "Row at %"                                                                        // Screen reader name for a row at its first byte offset.
     ui_AccessibleByte:            string = "Byte at %"                                                                       // Screen reader name for a byte at its file offset.
     ui_AccessibleCaret:           string = "Caret at %"                                                                      // Screen reader reading of the current byte offset.
@@ -113,6 +114,7 @@ struct Texts
     ui_AnalysisEncoding:          string = "Encoding"                                                                        // String-table inference column.
     ui_AnalysisText:              string = "Text"                                                                            // String-table preview column.
     err_AnalysisShortRead:        string = "The file ends before the analysis range"                                         // Failure when a file changes while it is being analyzed.
+    err_AnalysisChanged:          string = "The file changed while it was being analyzed"                                    // Failure when the analyzed bytes were removed or rewritten.
 
     ui_CopyBytes:   string = "Copy Bytes"               // Menu entry copying the selection as hexadecimal byte pairs.
     ui_CopyText:    string = "Copy Text"                // Menu entry copying the selection as printable text.

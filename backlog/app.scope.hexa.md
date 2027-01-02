@@ -78,19 +78,17 @@ reading.
   invalid sequences and control characters are visible; selection, copy, and search use the same
   encoding; and multi-byte characters highlight all contributing bytes.
 
-### app.scope.hexa.008 — External file changes can make offsets and search results stale
+### app.scope.hexa.008 — Printing and byte search do not check the file revision
 
 - Tags: #bug #robustness #ui
-- Evidence: `Viewers.Hex.Document` records size at open, display and search use separate streams, and a
-  later short read permanently fails that document instance. The host now detects stable metadata
-  changes and reloads while retiring searches, but display, copy, search and analysis do not
-  validate a shared file-version token around each operation. A read can therefore fail before
-  the asynchronous watcher confirms a change, without distinguishing that race from a read error.
-- Next: connect the host identity/version contract to bounded checks around display, copy,
-  search and analysis, with retryable-change status distinct from permanent read failure.
-- Done when: external change is detected, stale matches and interpretations are invalidated,
-  reload can preserve a still-valid offset, truncation never presents old bytes as current, and the
-  user can distinguish retryable change from a genuine read failure.
+- Evidence: display, copy, value inspection and analysis now drop what they read from a file that
+  shrank, was replaced or was rewritten at the same size, and leave the reload to the host's watcher.
+  `printpages.swg` reads through its own stream and the host's byte search scans the file, neither
+  through that check. Rows already resident stay painted until the next read or the reload. Growth
+  keeps the bytes already read, so a rewrite that also grows the file is seen only by the watcher.
+- Next: bracket printing and the byte search with the document revision, and cover a truncation
+  under an open window with a reload test that keeps a still-valid offset.
+- Done when: neither operation reports bytes of two revisions, and the window test passes.
 - Related: app.scope.viewers.005
 
 ### app.scope.hexa.010 — Configure hex grid grouping and address presentation

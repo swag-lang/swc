@@ -1389,6 +1389,32 @@ internal func writeSampleFile()->String
     Swag.require(not doc.ensure(0, 1) and doc.read(0, 1).isEmpty())
 }
 
+// A file that shrinks or is rewritten at the same size under the viewer gives no bytes, and that is
+// not a read failure. Appended bytes leave what was read readable.
+#test
+{
+    let fileName = writeSampleFile()
+    defer discard catch File.delete(fileName)
+    let original = expect File.readAllBytes(fileName)
+
+    var doc: Hex.Document
+    defer doc.close()
+    Swag.require(doc.open(fileName) and doc.ensure(0, 16))
+    var longer: Array!{u8}
+    longer.add(original.toSlice())
+    longer.add('x'_u8)
+    expect File.writeAllBytes(fileName, longer.toSlice())
+    Swag.require(doc.verify() and doc.read(0, 4).count == 4)
+
+    expect File.writeAllBytes(fileName, original[until original.count - 1])
+    Swag.require(doc.read(0, 4).isEmpty())
+    Swag.require(doc.changed and not doc.readFailed and doc.window.isEmpty())
+    Swag.require(not doc.ensure(0, 16))
+
+    // Opening it again reads the file as it is now.
+    Swag.require(doc.open(fileName) and doc.ensure(0, 16) and not doc.changed)
+}
+
 // A drag beyond the viewport autoscrolls on a timer, and losing focus ends it with no capture or
 // timer left to receive a later gesture that belongs to another control.
 #test

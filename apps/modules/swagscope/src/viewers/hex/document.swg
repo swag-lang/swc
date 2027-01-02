@@ -35,7 +35,19 @@ struct Document
     readFailed:    bool
     failureReason: String
     reportFailure: maybe func||(string)
+    fileName:      String
+    opened:        File.Version        // Revision of the file when it was opened.
+    versioned:     bool                // The filesystem supplied that revision.
+    changed:       bool                // The file lost or rewrote bytes since. Reopening it reads them again.
+    reportChange:  maybe func||()
 }
+
+// Whether `current`, a later revision of the file opened as `opened`, no longer holds its bytes. Growth
+// keeps them, so that a file being appended to stays readable. Another file at the same path does not.
+func revisionLost(opened, current: File.Version)->bool =>
+    not opened.sameFile(current) or
+    current.size() < opened.size() or
+    (current.size() == opened.size() and not opened.sameVersion(current))
 
 // Consecutive bytes of the file read by a worker, waiting to become the resident window.
 struct WindowContent
@@ -67,6 +79,47 @@ impl Document
         }
     }
 
+    // Returns whether the bytes read so far still belong to the file. A file that only grew keeps
+    // them; one that shrank, or was rewritten at the same size, drops the window and reports once
+    // to `reportChange`. This is not a read failure: the host reloads the file.
+    mtd verify()->bool
+    {
+        if .changed
+        {
+            return false
+        }
+
+        if not .versioned or not .stream.isOpen()
+        {
+            return true
+        }
+
+        var failure: Swag.Error
+        let current = catch File.version(.fileName) into failure orelse {}
+        if failure.value() != null
+        {
+            // A removed file holds no bytes. Any other refusal is left to the read itself.
+            if not (failure.value() is Errors.FileNotFoundError)
+            {
+                return true
+            }
+        }
+        else if not revisionLost(.opened, current)
+        {
+            return true
+        }
+
+        .changed = true
+        .window.clear()
+        .windowStart = 0
+        if .reportChange
+        {
+            .reportChange()
+        }
+
+        return false
+    }
+
     // Opens `fileName` for reading and reports whether its size could be established.
     mtd open(fileName: string)->bool
     {
@@ -86,6 +139,13 @@ impl Document
         }
 
         .fileSize = size
+        .fileName = fileName
+        catch
+        {
+            .opened    = try File.version(fileName)
+            .versioned = true
+        }
+
         return true
     }
 
@@ -109,6 +169,8 @@ impl Document
         .window.clear()
         .windowStart = 0
         .readFailed  = false
+        .versioned   = false
+        .changed     = false
         .failureReason.clear()
     }
 
@@ -183,7 +245,7 @@ impl Document
     // for more than one screen of bytes, which is what keeps that bound invisible.
     mtd ensure(offset, length: u64)->bool
     {
-        if .readFailed or not .stream.isOpen()
+        if .readFailed or not .stream.isOpen() or .changed
         {
             return false
         }
@@ -210,8 +272,17 @@ impl Document
 
         let read = catch .stream.read(.window.toSlice()) as e
         {
-            .failRead(Viewer.failureText(e))
-            .window.clear()
+            if .verify()
+            {
+                .failRead(Viewer.failureText(e))
+                .window.clear()
+            }
+
+            return false
+        }
+
+        if not .verify()
+        {
             return false
         }
 
@@ -255,7 +326,7 @@ impl Document
     mtd read(offset, count: u64)->Array!{u8}
     {
         var result: #returntype
-        if .readFailed or not .stream.isOpen() or not count or offset >= .fileSize
+        if .readFailed or not .stream.isOpen() or not count or offset >= .fileSize or not .verify()
         {
             return result
         }
@@ -278,7 +349,17 @@ impl Document
 
         let read = catch .stream.read(result.toSlice()) as e
         {
-            .failRead(Viewer.failureText(e))
+            if .verify()
+            {
+                .failRead(Viewer.failureText(e))
+            }
+
+            result.clear()
+            return result
+        }
+
+        if not .verify()
+        {
             result.clear()
             return result
         }

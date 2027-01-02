@@ -1,0 +1,1 @@
+[prompt 2] Sonde temporaire dans mon clone : sourceprogram.swg (symboles ELF sans debug) et guardprover.swg (compteur), restaurés après compilation. Aucun changement conservé hors du prouveur et de ses tests annoncés.

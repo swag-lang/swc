@@ -1,3 +1,3 @@
-updated: 20270102T090555Z
-doing: Probe strict migrations for inline_shadowed_global and lambda_default_aggregate
-files: tests/native/functions/inline_shadowed_global.swg, tests/native/functions/lambda_default_aggregate.swg, backlog/design.safety.md
+updated: 20270102T090742Z
+doing: Probe strict migration for call_struct_args
+files: tests/native/functions/call_struct_args.swg, backlog/design.safety.md

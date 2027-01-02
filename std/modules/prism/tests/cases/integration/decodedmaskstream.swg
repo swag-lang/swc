@@ -29,8 +29,8 @@ func fetchMaskTexels(gpu: IDevice, pipeline: PipelineHandle, texture, output: Te
     return expect Prism.readTexture(gpu, {output})
 }
 
-// The asynchronous interactive replacement preserves every sampled alpha value
-// of the synchronous upload, including after a pending scene is replaced.
+// Interactive replacement preserves every sampled alpha value of the standalone
+// streamed upload, including after a pending scene is replaced.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -51,7 +51,12 @@ func fetchMaskTexels(gpu: IDevice, pipeline: PipelineHandle, texture, output: Te
     scene.materials[0].alphaMode = .Mask
     scene.materials[0].alphaCutoff = 0.75
     expect renderer.upload(ref scene)
-    let synchronous = fetchMaskTexels(gpu, pipeline, renderer.colorTextures[0], output, 2)
+    Threading.waitUntil("the standalone mask is published", func|renderer = ref renderer|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return renderer.imageStreaming!.images[0].stage == .Idle and renderer.isStreamingSettled()
+    })
+    let standalone = fetchMaskTexels(gpu, pipeline, renderer.colorTextures[0], output, 2)
 
     renderer.deviceThread = ref executor
     defer renderer.deviceThread = null
@@ -67,6 +72,6 @@ func fetchMaskTexels(gpu: IDevice, pipeline: PipelineHandle, texture, output: Te
     })
 
     let streamed = fetchMaskTexels(gpu, pipeline, renderer.colorTextures[0], output, 2)
-    Swag.require(streamed.pixels.toSlice() == synchronous.pixels.toSlice())
+    Swag.require(streamed.pixels.toSlice() == standalone.pixels.toSlice())
     Swag.require(device.stats().stateMismatches == 0)
 }

@@ -18,9 +18,11 @@ private struct SceneBindings
 // Owns the decoded pixels until the streaming loader finishes or cancels the cook.
 internal struct DecodedMaskCook
 {
-    image: Pixel.Image
+    image: Pixel.Image                    // Snapshot when the caller does not share the scene.
+    scene: Shared!{Scene}                 // A view retains its scene without copying its pixels.
+    index: u32
     cutoffs: MaskCutoffs
-    memory: Shared!{Cook.MemoryCharge}
+    memory: Shared!{Cook.MemoryCharge}    // Charge for an owned snapshot, if any.
 }
 
 // Authored geometry awaiting publication. The GPU buffers are complete. Only
@@ -43,10 +45,15 @@ impl Renderer
     // are acquired before releasing the previous scene.
     //
     // Missing normals are computed from the faces, and missing tangents from the faces and the
-    // first texture coordinates. Only the images that materials use are copied, each with its
-    // full mip chain, using the authored levels in [[Prism.Scene.compressedImages]] when the
+    // first texture coordinates. Only the images that materials use are copied, using the authored levels in [[Prism.Scene.compressedImages]] when the
     // device samples their format. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
     // from the same scene.
+    //
+    // Decoded mask images that need coverage-preserving mipmaps are cooked asynchronously. A
+    // neutral texture is visible until the cook is published by a later frame or by
+    // [[Prism.Renderer.serviceStreaming]]. The renderer copies the source pixels before returning;
+    // if their memory cannot be reserved, upload fails without replacing the active scene.
+    // Compile-time execution has no workers and refuses a scene that needs this cook.
     //
     // Images the importer left in their files ([[Prism.Scene.imageFiles]]) are streamed instead:
     // each is drawn with a neutral texel until the smallest levels of its file arrive, then gains
@@ -78,10 +85,23 @@ impl Renderer
         try .uploadScene(scene, viewSettings)
     }
 
+    // Takes a scene and uploads it without copying the pixels of pending mask cooks.
+    //
+    // Extract a [[Prism.RenderWorld]] before moving `scene` here. The renderer keeps the
+    // scene only while its background cooks need it. The scene is consumed even when
+    // upload fails; a memory shortage can leave its cooks queued while frames continue.
+    // `viewSettings` has the same purpose as in [[Prism.Renderer.upload]].
+    mtd uploadOwned(scene: #move Scene, viewSettings: [..] const RenderSettings = []) fail
+    {
+        .finishFrames()
+        let owner = Shared!{Scene}.create(#move scene)
+        try .uploadScene(unwrap owner.get(), viewSettings, sharedScene: owner)
+    }
+
     // Uploads `scene` as [[Prism.Renderer.upload]] does, without waiting for the frames in flight,
     // which must read nothing of the scene it replaces: a frame calls it from the job it runs
     // before the others ([[Prism.Renderer.renderPrepared]]), once the frame before has completed.
-    internal mtd uploadScene(scene: *const Scene, viewSettings: [..] const RenderSettings = [], profileParent: ProfileJob = {}) fail
+    internal mtd uploadScene(scene: *const Scene, viewSettings: [..] const RenderSettings = [], profileParent: ProfileJob = {}, sharedScene: Shared!{Scene} = {}) fail
     {
         try scene.validateTerrainMaterials()
         try scene.validateBakedIrradiance()
@@ -121,7 +141,7 @@ impl Renderer
         {
             let preparing = .frameProfiler.beginJob("prepare scene bindings", profileParent)
             defer .frameProfiler.endJob(preparing)
-            bindings = try .prepareSceneBindings(scene, uses.toSlice(), features)
+            bindings = try .prepareSceneBindings(scene, uses.toSlice(), features, sharedScene)
         }
         defer
         {
@@ -1075,14 +1095,11 @@ private impl Renderer
         }
 
         // Image demand and eager cooks use the same per-primitive UV densities.
-        var shareScales = .imageStreaming != null
-        if not shareScales
+        var shareScales = false
+        for file, index in scene.imageFiles where not file.path.isEmpty() and (uses[index].color or uses[index].data)
         {
-            for file, index in scene.imageFiles where not file.path.isEmpty() and (uses[index].color or uses[index].data)
-            {
-                shareScales = true
-                break
-            }
+            shareScales = true
+            break
         }
 
         var result: #returntype
@@ -1179,7 +1196,7 @@ private impl Renderer
     }
 
     // Acquires new authored images and sampling state without changing the active scene.
-    mtd prepareSceneBindings(scene: *const Scene, uses: [..] const ImageUsage, features: DeviceFeatures)->SceneBindings fail
+    mtd prepareSceneBindings(scene: *const Scene, uses: [..] const ImageUsage, features: DeviceFeatures, sharedScene: Shared!{Scene})->SceneBindings fail
     {
         var result: #returntype
         defer #fail
@@ -1257,25 +1274,31 @@ private impl Renderer
             let authoredLevels = index < scene.compressedImages.count and scene.compressedImages[index].levels != 0
             if not cutoffs.isEmpty() and not authoredLevels and .cooking.textures and .cooking.onDemand
             {
-                // Standalone upload returns the complete texture. An interactive view can
-                // publish the cooked replacement through its streaming admission instead.
-                if .deviceThread
+                // Compile-time execution has no worker threads, so it cannot enqueue
+                // this cook without running it on the caller.
+                if Swag.jit()
                 {
-                    let pixels = cast(u64, image.width) * cast(u64, image.height)
-                    let bytes = Cook.addWorkingBytes(image.pixels.count, pixels, 32)
-                    let memory = Cook.reserveProcessCookMemory(bytes, .assetDecodeBudget, .Textures)
-                    if memory.hasValue()
-                    {
-                        let source = Memory.new!{DecodedMaskCook}()
-                        source.image = image
-                        source.cutoffs = cutoffs
-                        source.memory = memory
-                        result.decodedMasks[index] = source
-                        continue
-                    }
+                    fail Errors.UnsupportedFormatError{"asynchronous mask cooking is unavailable during compile-time execution"}
                 }
-
-                try .prepareCutoutImage(ref result, index, image, cutoffs)
+                let source = Memory.new!{DecodedMaskCook}()
+                defer #fail Memory.delete(source)
+                source.cutoffs = cutoffs
+                if sharedScene.hasValue()
+                {
+                    source.scene = sharedScene
+                    source.index = cast(u32, index)
+                }
+                else
+                {
+                    source.memory = Cook.reserveProcessCookMemory(Math.max(image.pixels.count, 1), .assetDecodeBudget, .Textures)
+                    if not source.memory.hasValue()
+                    {
+                        fail Cook.MemoryBudgetError{"the decoded mask snapshot exceeds the available cook memory"}
+                    }
+                    source.memory.getMutable()!.setIdle(true)
+                    source.image = image
+                }
+                result.decodedMasks[index] = source
                 continue
             }
 
@@ -1329,26 +1352,6 @@ private impl Renderer
         }
 
         return texture
-    }
-
-    // Uploads generated mask levels without regenerating them by a device blit.
-    mtd prepareCutoutImage(bindings: *SceneBindings, index: u64, image: Pixel.Image, cutoffs: MaskCutoffs) fail
-    {
-        var cook = TextureCook.create(false, .Rgba8, linearLight: true)
-        cook.maskCutoffs = cutoffs
-        let cooked = try cook.cook(image)
-        let desc = TextureDesc{width: cooked.width, height: cooked.height, levels: cast(u32, cooked.levels.count), mipmaps: false}
-        let texture = try .createMaterialTexture(desc, [])
-        defer #fail .device.destroyTexture(texture)
-        for ref bytes, level in cooked.levels
-        {
-            try .device.writeTexture({texture, cast(u32, level)}, bytes.toSlice())
-        }
-
-        let entry = try .device.createTextureDescriptor(texture)
-        bindings.colorTextures[index] = texture
-        bindings.colorEntries[index]  = entry
-        bindings.textureBytes        += textureBytes(desc)
     }
 
     internal mtd createMaterialTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail

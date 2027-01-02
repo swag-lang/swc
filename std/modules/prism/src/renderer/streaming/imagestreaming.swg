@@ -201,6 +201,7 @@ internal struct StreamedImage
     size:         u64     // Bytes of the file.
     ktx2:         bool
     decodedMask:  bool     // Temporary cook of an authored image, not a reloadable file stream.
+    pendingMask:  maybe *DecodedMaskCook     // Source retained while cook memory is unavailable.
     priority:     f32 = 1     // Priority the caller gave, one by default; zero pauses.
     stage:        StreamedStage
     opacityUse:   bool     // A dedicated mask determines which surfaces are visible behind this one.
@@ -335,6 +336,9 @@ internal struct ImageStreaming
 
 internal impl ImageStreaming
 {
+    // Background decode lanes follow the processors available to this process.
+    func decodeWorkerCount()->u32 => Hardware.processorShare(1)
+
     // Bytes read first from a KTX2 file: its header, level index and metadata, most of the time.
     const HeadBytes = 64 * 1024_u64
 
@@ -369,9 +373,11 @@ internal impl ImageStreaming
             result.source.readsCookPacks()
         }
 
-        let dedicated = scheduler ? Math.max(Hardware.processorCount() / 4, 1) : 0_u32
+        // Dedicated background lanes can use every processor; cook-memory admission
+        // decides how many jobs can run together without crowding the renderer.
+        let dedicated = Swag.jit() ? 0_u32 : decodeWorkerCount()
         result.uploads.device = device
-        result.loader = Streaming.Loader.create({maxReadsInFlight: StreamingScheduler.readsInFlight(), decodePriority: .Normal, submitOnWorker: device != null},
+        result.loader = Streaming.Loader.create({maxReadsInFlight: StreamingScheduler.readsInFlight(), decodePriority: .Normal, submitOnWorker: not Swag.jit()},
                                                 "Texture Loader", decodeWorkers: dedicated)
         result.loader.profileCapture = scheduler?.profileCapture
         if scheduler
@@ -530,6 +536,12 @@ internal impl ImageStreaming
         where ends any ImagePlanner.cancelled
     {
         image.baseUploadRetryFrame = 0
+        if let source = image.pendingMask
+        {
+            image.pendingMask = null
+            Memory.delete(source)
+            reportViewCook(.activity, .Textures, .Dropped, generation: .cookGeneration)
+        }
         .cancelPreparation(image)
         if image.lookupRead.isValid() and image.looking
         {
@@ -549,6 +561,57 @@ internal impl ImageStreaming
         image.whole = {}
         .finishMip0Request(image)
         .finishPackRepair(image)
+    }
+
+    // The source is owned by the request after admission. The workspace remains
+    // charged through delivery, while a shared scene needs no pixel snapshot.
+    mtd queueDecodedMask(image: *StreamedImage, owned: *DecodedMaskCook, memory: Shared!{Cook.MemoryCharge})
+    {
+        let activity = .activity
+        let generation = .cookGeneration
+        owned.memory.getMutable()?.setIdle(false)
+        image.pendingMask = null
+        image.stage = .Whole
+        image.whole = .loader.request({priority: ImageStreaming.TailPriority, cookMemory: memory,
+            profileAsset: image.profileName, profileType: .Texture, profileStage: "Cook decoded mask texture",
+            skipped: func|owned, activity, generation|(failure: Streaming.RequestFailureKind)
+            {
+                Memory.delete(owned)
+                reportViewCook(activity, .Textures, .Dropped, generation: generation)
+                if failure != .None
+                {
+                    reportViewCook(activity, .Textures, .Unavailable, generation: generation)
+                }
+            },
+            decode: func|owned, activity, generation|(context: *Streaming.DecodeContext) fail
+            {
+                defer Memory.delete(owned)
+                reportViewActivity(activity, .Textures, generation: generation)
+                reportViewCook(activity, .Textures, .Started, generation: generation)
+                defer #fail reportTextureCookFailure(context, activity, generation)
+                var cook = TextureCook.create(false, .Rgba8, linearLight: true)
+                cook.maskCutoffs = owned.cutoffs
+                let source = owned.scene.hasValue() ? ref owned.scene.get()!.images[owned.index] : ref owned.image
+                let cooked = catch cook.cook(deref source, context: context) as error
+                {
+                    reportTextureCookError(context, activity, error, generation)
+                    fail error
+                }
+                if context.isCancelled()
+                {
+                    reportViewCook(activity, .Textures, .Cancelled, generation: generation)
+                    return
+                }
+
+                let head = StreamedLevels{format: cooked.format, width: cooked.width, height: cooked.height, levels: cast(u32, cooked.levels.count)}
+                context.output.resize(#sizeof(StreamedLevels))
+                Memory.copy(unwrap context.output.buffer, ref head, #sizeof(StreamedLevels))
+                for ref level in cooked.levels
+                {
+                    context.output.add(level.toSlice())
+                }
+                reportViewCook(activity, .Textures, .Finished, cooked.format, generation: generation)
+            }})
     }
 
     // Starts streaming `file` as image `index`.
@@ -1606,8 +1669,9 @@ internal impl Renderer
             }
 
             let image = ref streaming.images[imageIndex]
-            image.stage = .Whole
+            image.stage = .WaitingCook
             image.decodedMask = true
+            image.pendingMask = owned
             image.colorUse = true
             image.retriedRead = true
             image.profileName = Format.toString("Texture %", imageIndex)
@@ -1617,48 +1681,7 @@ internal impl Renderer
                 streaming.loader.setStagingReuse(true)
             }
             streaming.active.add(imageIndex)
-            let activity = streaming.activity
-            let generation = streaming.cookGeneration
-            image.whole = streaming.loader.request({priority: ImageStreaming.TailPriority, cookMemory: owned.memory,
-                profileAsset: image.profileName, profileType: .Texture, profileStage: "Cook decoded mask texture",
-                queued: func|activity, generation|() { reportViewCook(activity, .Textures, .Queued, generation: generation) },
-                skipped: func|owned, activity, generation|(failure: Streaming.RequestFailureKind)
-                {
-                    Memory.delete(owned)
-                    reportViewCook(activity, .Textures, .Dropped, generation: generation)
-                    if failure != .None
-                    {
-                        reportViewCook(activity, .Textures, .Unavailable, generation: generation)
-                    }
-                },
-                decode: func|owned, activity, generation|(context: *Streaming.DecodeContext) fail
-                {
-                    defer Memory.delete(owned)
-                    reportViewActivity(activity, .Textures, generation: generation)
-                    reportViewCook(activity, .Textures, .Started, generation: generation)
-                    defer #fail reportTextureCookFailure(context, activity, generation)
-                    var cook = TextureCook.create(false, .Rgba8, linearLight: true)
-                    cook.maskCutoffs = owned.cutoffs
-                    let cooked = catch cook.cook(owned.image, context: context) as error
-                    {
-                        reportTextureCookError(context, activity, error, generation)
-                        fail error
-                    }
-                    if context.isCancelled()
-                    {
-                        reportViewCook(activity, .Textures, .Cancelled, generation: generation)
-                        return
-                    }
-
-                    let head = StreamedLevels{format: cooked.format, width: cooked.width, height: cooked.height, levels: cast(u32, cooked.levels.count)}
-                    context.output.resize(#sizeof(StreamedLevels))
-                    Memory.copy(unwrap context.output.buffer, ref head, #sizeof(StreamedLevels))
-                    for ref level in cooked.levels
-                    {
-                        context.output.add(level.toSlice())
-                    }
-                    reportViewCook(activity, .Textures, .Finished, cooked.format, generation: generation)
-                }})
+            reportViewCook(streaming.activity, .Textures, .Queued, generation: streaming.cookGeneration)
             deref pending = null
         }
 

@@ -286,7 +286,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     }
 }
 
-// Eager upload cooks a decoded cutout too. A supplied block chain, including
+// A decoded cutout cooks after upload. A supplied block chain, including
 // its original alpha mip, keeps the content the author provided.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -306,6 +306,11 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     scene.materials[0].alphaCutoff = 0.75
     var renderer = expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16})
     expect renderer.upload(ref scene)
+    Threading.waitUntil("the decoded cutout is published", func|renderer = ref renderer|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return renderer.isStreamingSettled()
+    })
     let eager = fetchTexels(gpu, pipeline, renderer.colorTextures[0], output, level: 2)
 
     func mipCoverage(image: *const Pixel.Image)->u64
@@ -380,6 +385,11 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
 
     var renderer = expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16})
     expect renderer.upload(ref scene)
+    Threading.waitUntil("the animated cutout is published", func|renderer = ref renderer|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return renderer.isStreamingSettled()
+    })
     let texture = renderer.colorTextures[0]
     let mip = fetchTexels(gpu, pipeline, texture, output, level: 2)
     let filtered = cast([*] const f32, mip.pixels.storage())
@@ -448,6 +458,11 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 8, brdfTableSamples: 4})
     renderer.settings = cpuRenderSettings()
     expect renderer.upload(ref scene)
+    Threading.waitUntil("the coverage cutout is published", func|renderer = ref renderer|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return renderer.isStreamingSettled()
+    })
     var world: RenderWorld
     world.extract(ref scene)
 

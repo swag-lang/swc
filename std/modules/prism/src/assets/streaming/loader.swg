@@ -138,13 +138,14 @@ private struct LoadSubmission
 private struct ReadDispatcher
 {
     executor:     Executor
-    decoders:     Array!{*Executor}
+    decoders:     Array!{maybe *Executor} // Started lazily by the dispatch thread.
     decoderBusy:  Array!{bool}     // Slots reserved by the loader under its mutex.
     decoderCount: u32
     work:         Work
     mutex:        Mutex
     ready:        Condition
     batches:      Array!{Array!{*Read}}
+    decodeBatches: Array!{*LoadEntry}
     started:      bool
     stopping:     bool
     advance:      bool
@@ -439,12 +440,8 @@ impl Loader
             {
                 dispatcher.decoderCount = Math.min(decodeWorkers, result.options.maxDecodesInFlight)
                 result.options.maxDecodesInFlight = dispatcher.decoderCount
-                for index in dispatcher.decoderCount
-                {
-                    dispatcher.decoders.add(Memory.new!{Executor}())
-                    dispatcher.decoderBusy.add(false)
-                    dispatcher.decoders[index].start(Format.toString("% Decode %", dispatcherName, index + 1), .Background)
-                }
+                dispatcher.decoders.resize(dispatcher.decoderCount)
+                dispatcher.decoderBusy.resize(dispatcher.decoderCount)
             }
 
             result.dispatcher = dispatcher
@@ -538,8 +535,11 @@ impl Loader
             dispatcher.executor.close()
             for index in dispatcher.decoderCount
             {
-                dispatcher.decoders[index].close()
-                Memory.delete(dispatcher.decoders[index])
+                if let decoder = dispatcher.decoders[index]
+                {
+                    decoder.close()
+                    Memory.delete(decoder)
+                }
             }
 
             .dispatcher = null
@@ -2119,6 +2119,7 @@ private impl Loader
     {
         let dispatcher = unwrap .dispatcher
         var pending: Array!{Array!{*Read}}
+        var decodes: Array!{*LoadEntry}
         for
         {
             var advance: bool
@@ -2126,11 +2127,11 @@ private impl Loader
             {
                 dispatcher.mutex.lock()
                 defer dispatcher.mutex.unlock()
-                if dispatcher.batches.isEmpty() and not dispatcher.advance and not dispatcher.stopping
+                if dispatcher.batches.isEmpty() and dispatcher.decodeBatches.isEmpty() and not dispatcher.advance and not dispatcher.stopping
                 {
                     let capture = .profileCapture
                     let waiting = capture?.beginWait("Wait for streaming requests") orelse 0
-                    while dispatcher.batches.isEmpty() and
+                    while dispatcher.batches.isEmpty() and dispatcher.decodeBatches.isEmpty() and
                           not dispatcher.advance and
                           not dispatcher.stopping
                     {
@@ -2143,12 +2144,13 @@ private impl Loader
                     }
                 }
 
-                if dispatcher.stopping and dispatcher.batches.isEmpty()
+                if dispatcher.stopping and dispatcher.batches.isEmpty() and dispatcher.decodeBatches.isEmpty()
                 {
                     return
                 }
 
                 swap(ref pending, ref dispatcher.batches)
+                swap(ref decodes, ref dispatcher.decodeBatches)
                 advance = dispatcher.advance
                 dispatcher.advance = false
             }
@@ -2161,6 +2163,20 @@ private impl Loader
             }
 
             pending.clear()
+            for entry in decodes
+            {
+                let index = entry.decodeWorker
+                if not dispatcher.decoders[index]
+                {
+                    let executor = Memory.new!{Executor}()
+                    executor.start(Format.toString("Prism Decode %", index + 1), .Background)
+                    dispatcher.decoders[index] = executor
+                }
+
+                let loader = me
+                entry.work.submit(func|loader, entry|() { loader.decodeEntry(entry) }, .options.decodePriority, dispatcher.decoders[index])
+            }
+            decodes.clear()
             if advance
             {
                 var batch: ScheduledLoads
@@ -2395,16 +2411,28 @@ private impl Loader
 
     mtd submitDecodes(entries: [..] *LoadEntry)
     {
+        if let dispatcher = .dispatcher where dispatcher.decoderCount
+        {
+            if not entries.count
+            {
+                return
+            }
+
+            let active: *ReadDispatcher = dispatcher
+            scope
+            {
+                active.mutex.lock()
+                defer active.mutex.unlock()
+                active.decodeBatches.add(entries)
+            }
+            .queueDispatch(active, Array!{*Read}{})
+            return
+        }
+
         let loader = me
         for entry in entries
         {
-            var executor: maybe *Executor
-            if let dispatcher = .dispatcher where dispatcher.decoderCount
-            {
-                executor = dispatcher.decoders[entry.decodeWorker]
-            }
-
-            entry.work.submit(func|loader, entry|() { loader.decodeEntry(entry) }, .options.decodePriority, executor)
+            entry.work.submit(func|loader, entry|() { loader.decodeEntry(entry) }, .options.decodePriority)
         }
     }
 

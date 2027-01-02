@@ -192,6 +192,23 @@ internal impl ImageStreaming
                 }
 
             case .WaitingCook:
+                if let source = image.pendingMask
+                {
+                    let pixels = source.scene.hasValue() ? ref source.scene.get()!.images[source.index] : ref source.image
+                    let count = cast(u64, pixels.width) * cast(u64, pixels.height)
+                    let bytes = Cook.addWorkingBytes(0, count, 32)
+                    let memory = Cook.reserveProcessCookMemory(bytes, .decodeBudget, .Textures)
+                    if memory.hasValue()
+                    {
+                        .queueDecodedMask(image, source, memory)
+                    }
+                    else
+                    {
+                        Cook.waitForCookMemory(.Textures)
+                    }
+                    continue
+                }
+
                 if image.retryBytes and image.priority > 0 and image.demand != UnseenDemand and .cache
                 {
                     .cookRetries.add((cast(u64, ~orderedBits(.headPriority(image))) << 32) | index)
@@ -873,11 +890,20 @@ internal impl ImageStreaming
             return
         }
 
+        // A decoded mask is delivered as a whole image and has no mip-demand
+        // decisions. Avoid scanning every vertex for UV density just for it.
+        var fileBacked = false
+        for index in imageFirst until .images.count where .images[index].stage != .Idle and not .images[index].decodedMask
+        {
+            fileBacked = true
+            break
+        }
+
         for mesh in scene.meshes
         {
             for primitive in mesh.primitives
             {
-                .texelScales.add(coordinateScales(primitive))
+                .texelScales.add(fileBacked ? coordinateScales(primitive) : [0, 0, 0, 0])
             }
         }
     }

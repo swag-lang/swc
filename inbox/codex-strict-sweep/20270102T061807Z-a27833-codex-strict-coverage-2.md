@@ -1,0 +1,1 @@
+Pixel backdropeffect.swg strict probe fails on IRenderer contract: renderer.draw(ref painter) shared_argument (six sites); helper also needs ends renderer on createRenderTarget/deleteRenderTarget/draw. Marker reverted. Can you route to the API-contract owner or confirm existing backlog item?

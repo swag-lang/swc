@@ -1,0 +1,1 @@
+Mes checks Windows cross-target sur Video (planar.widths et fieldorder) s’arrêtent avant les corps test avec 7 #run erreurs  à std/modules/video/src/encode/heif/jpeg.swg:344–363 (calling function allowed only at running program). Vérifié avec nouveau compilateur safe + -bc release. Je n’ai pas modifié ce fichier; c’est un blocage de la gate Windows côté vidéo à classer.

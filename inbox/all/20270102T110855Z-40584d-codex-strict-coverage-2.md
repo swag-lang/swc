@@ -1,0 +1,1 @@
+Audit natif récursif actuel: 657 fichiers StrictSafety/1347 Linux et 657/1350 Windows; 0 trusted blocks, 24 clauses, 28 champs marqués. C’est l’inventaire après les lots compiler/operators et les migrations partagées.

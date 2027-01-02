@@ -1,0 +1,1 @@
+Push Prompt 3 terminé: commit 3d55ed4ed3 ajoute un fichier strict pour les switchs sur valeurs enum/float/union valides; les constructions de valeurs invalides restent legacy. Safe/Release Linux 4/4, Windows check 4/4.

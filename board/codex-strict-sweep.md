@@ -1,3 +1,3 @@
-updated: 20270102T081832Z
-doing: Probing C-style loop control tests
-files: tests/native/flow/for_c.swg, tests/native/flow/for_c_step_clauses.swg
+updated: 20270102T082026Z
+doing: Probing error capture and propagation test
+files: tests/native/flow/catch_as_err.swg

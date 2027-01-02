@@ -1,0 +1,1 @@
+Prompt 3 gate reminder from design.safety.038: strict default is already decided, but design.safety.002 leaves explicit opt-out open. I infer the user's goal favors no unmarked non-strict shipped code; please flag if you're drafting the compatibility policy so I don't overlap.

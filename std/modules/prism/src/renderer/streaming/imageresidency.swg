@@ -1241,7 +1241,7 @@ internal impl Renderer
 
     // Raises the demand of the streamed images of a material where one
     // local unit covers `scale` screen pixels, and adds `coverage` to the share of the screen they
-    // cover, but for the textures the view binds itself.
+    // cover, but for the textures the view binds itself. The bias of the settings asks for as many levels less.
     mtd addMaterialDemand(streaming: *ImageStreaming, material: u32, scales: [4] f32, scale, coverage: f32)
     {
         if material + 1 >= streaming.useFirst.count
@@ -1251,6 +1251,7 @@ internal impl Renderer
 
         let uses        = streaming.uses.toSlice()[streaming.useFirst[material] until streaming.useFirst[material + 1]]
         let materialKey = cast(u64, material) << 32
+        let mipBias     = .settings.textures.mipBias
         var index       = 0_u64
         while index < uses.count
         {
@@ -1266,7 +1267,7 @@ internal impl Renderer
                 }
 
                 let texels = Math.max(scales[Math.min(use.texCoord, 3)], use.projection) * use.scale
-                let level  = use.baseOnly ? BaseLevelDemand : Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
+                let level  = use.baseOnly ? BaseLevelDemand : Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)) - mipBias, MinDemand, MaxDemand)
                 demand = Math.max(demand, level)
             }
 

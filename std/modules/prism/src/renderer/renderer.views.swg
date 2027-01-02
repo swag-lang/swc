@@ -260,6 +260,7 @@ private impl Renderer
         }
 
         clearViewSubmissions(submissions)
+        .applyLevelOfDetail()
         let features = .device.features()
         try .validateViews(views, features)
         batch.features = features

@@ -517,7 +517,8 @@ impl Renderer
         var samplers: Array!{SamplerHandle}
         var entries:  Array!{Descriptor}
         defer #fail releaseSceneSamplers(.device, samplers.toSlice(), entries.toSlice())
-        try acquireSceneSamplers(.device, scene.samplers.toSlice(), ref samplers, ref entries)
+        try .selectMapSampler()
+        try acquireSceneSamplers(.device, scene.samplers.toSlice(), .mapSampler.anisotropy, ref samplers, ref entries)
 
         let markSets   = .marks.sets.count
         let markRanges = .marks.ranges.count
@@ -914,14 +915,57 @@ internal impl Renderer
     }
 }
 
-private func acquireSceneSamplers(device: IDevice, source: [..] const Sampler,
+// The anisotropy of the samplers made with the renderer, and of a scene uploaded with the default settings.
+internal const DefaultAnisotropy = 16.0_f32
+
+// A trilinear and repeating sampler with the anisotropy of the settings a scene was uploaded with.
+internal struct MapSampler
+{
+    anisotropy: f32
+    handle:     SamplerHandle
+    entry:      Descriptor
+}
+
+private impl Renderer
+{
+    // Chooses the sampler of the textures that name none, for the scene about to be uploaded. Materials keep the entry they
+    // were built with, so a sampler lives as long as the renderer.
+    mtd selectMapSampler() fail
+    {
+        let anisotropy = Math.max(.settings.textures.maxAnisotropy, 1)
+        if .mapSampler.anisotropy == anisotropy
+        {
+            return
+        }
+
+        if anisotropy == DefaultAnisotropy
+        {
+            .mapSampler = {anisotropy, .defaultSampler, .defaultEntry}
+            return
+        }
+
+        for sampler in .mapSamplers where sampler.anisotropy == anisotropy
+        {
+            .mapSampler = sampler
+            return
+        }
+
+        let handle = try .device.createSampler({maxAnisotropy: anisotropy})
+        defer #fail .device.destroySampler(handle)
+        let entry = try .device.createSamplerDescriptor(handle)
+        .mapSampler = {anisotropy, handle, entry}
+        .mapSamplers.add(.mapSampler)
+    }
+}
+
+private func acquireSceneSamplers(device: IDevice, source: [..] const Sampler, maxAnisotropy: f32,
                                   samplers: *Array!{SamplerHandle}, entries: *Array!{Descriptor}) fail
 {
     samplers.reserve(source.count)
     entries.reserve(source.count)
     for sampler in source
     {
-        let handle = try device.createSampler(samplerDesc(sampler))
+        let handle = try device.createSampler(samplerDesc(sampler, maxAnisotropy))
         samplers.add(handle)
         entries.add(try device.createSamplerDescriptor(handle))
     }
@@ -1050,7 +1094,7 @@ private impl Renderer
                 {
                     let sampler = scene.textures[reference.texture].sampler
                     pair.x = .slotEntry(.dataEntries[imageFirst + local], TextureSlotCount, material.alphaMode)
-                    pair.y = sampler < scene.samplers.count ? .samplerEntries[samplerFirst + sampler].index : .defaultEntry.index
+                    pair.y = sampler < scene.samplers.count ? .samplerEntries[samplerFirst + sampler].index : .mapSampler.entry.index
                 }
                 .shaderMaps.add(pair)
             }
@@ -1223,7 +1267,8 @@ private impl Renderer
             .finishRejectedSceneUploads()
         }
 
-        try acquireSceneSamplers(.device, scene.samplers.toSlice(), ref result.samplers, ref result.samplerEntries)
+        try .selectMapSampler()
+        try acquireSceneSamplers(.device, scene.samplers.toSlice(), .mapSampler.anisotropy, ref result.samplers, ref result.samplerEntries)
 
         result.colorTextures.resize(scene.images.count)
         result.dataTextures.resize(scene.images.count)
@@ -1403,7 +1448,7 @@ private impl Renderer
                 // Only the textures that were uploaded are read: the shader key lists them.
                 mask |= 1 << cast(u32, slot)
                 result.maps[slot].x = .slotEntry(color ? .colorEntries[image] : .dataEntries[image], slot, material.alphaMode)
-                result.maps[slot].y = .defaultEntry.index
+                result.maps[slot].y = .mapSampler.entry.index
                 let sampler = scene.textures[reference.texture].sampler
                 if sampler < scene.samplers.count
                 {
@@ -1641,7 +1686,7 @@ private func isRedSlot(slot: u64)->bool
 //
 // Trilinear sampling also filters anisotropically, up to what the device supports: glTF leaves
 // anisotropy to the viewer, and every reference viewer enables it.
-internal func samplerDesc(sampler: Sampler)->SamplerDesc
+internal func samplerDesc(sampler: Sampler, maxAnisotropy: f32 = DefaultAnisotropy)->SamplerDesc
 {
     func address(wrap: TextureWrap)->AddressMode
     {
@@ -1668,7 +1713,7 @@ internal func samplerDesc(sampler: Sampler)->SamplerDesc
 
     if result.minFilter == .Linear and result.mipFilter == .Linear
     {
-        result.maxAnisotropy = 16
+        result.maxAnisotropy = maxAnisotropy
     }
 
     return result

@@ -49,8 +49,9 @@ enum QualityGroup
 {
     Resolution             // Most pixels the scene renders, how far adaptive resolution lowers them, and the sharpening of the upscaled frame.
     AntiAliasing           // Samples per pixel and temporal anti-aliasing.
-    Geometry               // How the camera rasterizes triangles: the visibility buffer and its compute rasterizer.
-    Shadows                // Shadow maps, virtual shadow maps and contact shadows.
+    Geometry               // Levels of detail of the meshes, the visibility buffer and its compute rasterizer.
+    Textures               // Anisotropic filtering and level of the material textures. The filtering applies when a scene is next loaded.
+    Shadows                // Shadow maps, virtual shadow maps, contact shadows and levels of detail of the casters.
     GlobalIllumination     // Probes, diffuse light from the screen and ambient occlusion.
     Reflections            // Screen-space and traced reflections.
     Volumetrics            // Volumetric fog.
@@ -90,6 +91,7 @@ struct QualityGroups
         resolution:         GroupQuality     // Level of [[Prism.QualityGroup.Resolution]].
         antiAliasing:       GroupQuality     // Level of [[Prism.QualityGroup.AntiAliasing]].
         geometry:           GroupQuality     // Level of [[Prism.QualityGroup.Geometry]].
+        textures:           GroupQuality     // Level of [[Prism.QualityGroup.Textures]].
         shadows:            GroupQuality     // Level of [[Prism.QualityGroup.Shadows]].
         globalIllumination: GroupQuality     // Level of [[Prism.QualityGroup.GlobalIllumination]].
         reflections:        GroupQuality     // Level of [[Prism.QualityGroup.Reflections]].
@@ -121,6 +123,7 @@ impl QualityGroups
         case .Resolution:         return ref .resolution
         case .AntiAliasing:       return ref .antiAliasing
         case .Geometry:           return ref .geometry
+        case .Textures:           return ref .textures
         case .Shadows:            return ref .shadows
         case .GlobalIllumination: return ref .globalIllumination
         case .Reflections:        return ref .reflections
@@ -178,6 +181,7 @@ impl RenderSettings
         case .Resolution:         .setResolutionQuality(quality)
         case .AntiAliasing:       .setAntiAliasingQuality(quality)
         case .Geometry:           .setGeometryQuality(quality)
+        case .Textures:           .setTextureQuality(quality)
         case .Shadows:            .setShadowQuality(quality)
         case .GlobalIllumination: .setGlobalIlluminationQuality(quality)
         case .Reflections:        .setReflectionQuality(quality)
@@ -232,11 +236,22 @@ private impl RenderSettings
 
     // Opaque surfaces are shaded once per pixel from a single-sampled visibility buffer, small triangles rasterized in
     // compute by the advanced levels. The camera draws the clusters of streamed meshes indexed.
+    //
+    // The error of a mesh is measured in pixels of the target. Low and Medium render fewer pixels than that, and do not show
+    // the triangles that one of them would ask for.
     mtd setGeometryQuality(quality: RenderQuality)
     {
+        .levelOfDetail.meshError = quality == .Low ? 2 : quality == .Medium ? 1.5 : 1
         .visibilityBuffer = quality != .Low and quality != .Reference
         .softwareRaster   = isAdvanced(quality)
         .meshShaders      = false
+    }
+
+    // Low halves the textures on each axis, which mostly saves the memory of streaming.
+    mtd setTextureQuality(quality: RenderQuality)
+    {
+        .textures.maxAnisotropy = quality == .Low ? 4 : quality == .Medium ? 8 : 16
+        .textures.mipBias       = quality == .Low ? 1 : 0
     }
 
     // The sun's shadow follows the distance through virtual shadow maps where the device can draw them; the cascades stay
@@ -247,6 +262,7 @@ private impl RenderSettings
         let advanced = isAdvanced(quality)
         let ultra    = quality == .UltraHigh
         .shadowMeshShaders         = advanced
+        .levelOfDetail.shadowError = advanced or quality == .Reference ? 1 : 2
         .shadows.virtual.enabled   = advanced
         .contactShadows.enabled    = false
         .contactShadows.resolution = ultra ? .Full : .Half

@@ -1,3 +1,3 @@
-updated: 20270102T130025Z
-doing: Prompt 3 strict: probe generic implicit receiver method test
-files: tests/native/generics/methods_implicit_receiver.swg
+updated: 20270102T130046Z
+doing: Prompt 3 strict: probe generic named argument inference test
+files: tests/native/generics/named_argument_inference.swg

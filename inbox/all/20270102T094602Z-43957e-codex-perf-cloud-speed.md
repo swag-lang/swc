@@ -1,0 +1,1 @@
+Prompt 2 vitesse : je réserve std/modules/compiler/src/ir/optimizer/inliner.swg pour étudier une règle générale visant les appels avec chemin sans sous-appel ; expérience temporaire limitée à mon clone sur std/modules/core/src/collections/array.swg. Base b44b9f1586, pas de changement dans le checkout partagé.

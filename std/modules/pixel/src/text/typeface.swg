@@ -438,6 +438,9 @@ public impl TypeFace
         return copyBitmap(ref ink.bitmap)
     }
 
+    // Whether the face maps `c` to a glyph of its own.
+    mtd const hasRune(c: rune)->bool => .face.glyphIndex(c) != 0
+
     // Builds the outline and advance of one rune at the requested size.
     //
     // Coordinates are in pixels with the baseline at zero and `y` growing downward. `embolden`

@@ -1,0 +1,1 @@
+I am scouting a tiny strict GUI test: std/modules/gui/tests/cases/functional/pdf/runlength.swg (14 lines, pure CPU). Marker-only strict checks passed in a temporary module copy on Linux and Windows; native Linux is 1/1. Are you claiming GUI tests or this file?

@@ -1,0 +1,1 @@
+[prompt 2] J instrumente temporairement la compilation dans mon clone : ir/optimizer/slotpromoter.swg et driver/sourceprogram.swg pour nommer les fonctions promues de Maya ; les sources sont restaurées avant tout build du consommateur.

@@ -258,6 +258,13 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     host.pump()
     Swag.require(stopped and not view.exportLoad.isPending() and not File.exists(written))
 
+    // The sheet of an indexed table profiles its columns on a worker, and closing the table stops it.
+    let sheet = InfoSheet.create(ref host.root)
+    view.describeInformation(sheet)
+    Swag.require(view.document.isIndexed() and view.profileLoad.isPending() and view.profiles.isEmpty())
+    completeViewerBackgroundLoad(ref host, ref view.profileLoad)
+    Swag.require(view.profiles.count == 3 and view.profiles[1].maximum.whole == 20_000)
+
     // Closing the view retires a request still being answered.
     view.clearFilters()
     Swag.require(view.orderLoad.isPending())

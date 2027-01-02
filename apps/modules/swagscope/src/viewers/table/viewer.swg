@@ -1616,6 +1616,11 @@ struct Panel
     currentColumn:  u32 = Swag.U32.Max     // Column the readout names, once the reader went to one.
 
     exportLoad:    Viewer.BackgroundLoad!{u64}
+    profileLoad:   Viewer.BackgroundLoad!{Array!{ColumnProfile}}
+    profileQuery:  ProfileRequest
+    profileSource: Document     // The worker's own reader of an indexed table.
+    profileStale:  bool         // Whether the table changed since the worker started.
+    profileFailed: bool
     exportRequest: ExportRequest
 
     searchRow:          u64 = Swag.U64.Max
@@ -1703,6 +1708,17 @@ private impl IWnd for Panel
             return
         }
 
+        if evt.task == ref .profileLoad.task
+        {
+            .profileLoad.task.waitSubmission(evt.submission)
+            if evt.submission == .profileLoad.task.currentSubmission() and .profileLoad.claim(evt)
+            {
+                .finishProfiles()
+            }
+
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
@@ -1730,7 +1746,7 @@ private impl IWnd for Panel
         .document = #move finished
         if keepRows
         {
-            .profiles.clear()
+            .dropProfiles()
             .refreshColumns()
             .showIndexedRows()
             if not .rowQuery().isEmpty()
@@ -1772,7 +1788,7 @@ private impl Panel
         .slots.clear()
         .numeric.clear()
         .kinds.clear()
-        .profiles.clear()
+        .dropProfiles()
         .publishDocument()
         if not .rowQuery().isEmpty()
         {
@@ -2289,7 +2305,8 @@ private impl Panel
         let rows      = .windowLoad.retire()
         let order     = .orderLoad.retire()
         let exporting = .exportLoad.retire()
-        return opening and rows and order and exporting
+        let profiling = .profileLoad.retire()
+        return opening and rows and order and exporting and profiling
     }
 
     // The workers borrow requests the panel owns.
@@ -2298,9 +2315,11 @@ private impl Panel
         .windowLoad.task.cancel()
         .orderLoad.task.cancel()
         .exportLoad.task.cancel()
+        .profileLoad.task.cancel()
         .windowLoad.task.wait()
         .orderLoad.task.wait()
         .exportLoad.task.wait()
+        .profileLoad.task.wait()
     }
 
     // Fills list line `index` with previews of the row's cells. The cell holding the current search
@@ -2800,6 +2819,79 @@ private func fillVirtualLine(list: *ListCtrl, line: maybe *ListLine, index: u32)
     assume cast(*Panel, list.parent).fillLine(line, index)
 }
 
+// What a profile counts, copied so that a worker reads nothing the panel can change.
+private struct ProfileRequest
+{
+    columns: u64
+    numeric: Array!{bool}
+    kinds:   Array!{ColumnKind}
+}
+
+impl Document
+{
+    // Counts what the profiled columns hold, with one pass over the records. A cancelled task gets
+    // an empty answer.
+    private mtd const profileColumns(request: *const ProfileRequest)->Array!{ColumnProfile}
+    {
+        var result: #returntype
+        result.resize(request.columns)
+        for index in .rowCount()
+        {
+            if index % 1024 == 0 and Swag.isCancelled()
+            {
+                return {}
+            }
+
+            let row = .row(index)
+            for column in request.columns
+            {
+                let profile = ref result[column]
+                let text    = Latin1.trim(.cell(row, column))
+                if not text.count
+                {
+                    profile.empty += 1
+                    continue
+                }
+
+                var value:  f64
+                let parsed = quantityOf(text, ref value)
+                if column < request.kinds.count
+                {
+                    let kind = request.kinds[column]
+                    if (kind == .Integer and
+                        (not parsed or
+                         Utf8.contains(text, ".") or
+                         (Utf8.contains(text, ",") and not isThousands(text)))) or
+                       (kind == .Decimal and not parsed) or
+                       (kind == .Date and not isDateCell(text))
+                    {
+                        profile.inconsistent += 1
+                    }
+                }
+
+                if column < request.numeric.count and request.numeric[column] and parsed
+                {
+                    let quantity = Quantity.from(text, value)
+                    if not profile.quantities or quantity.compare(profile.minimum) < 0
+                    {
+                        profile.minimum = quantity
+                    }
+
+                    if not profile.quantities or quantity.compare(profile.maximum) > 0
+                    {
+                        profile.maximum = quantity
+                    }
+
+                    profile.sum.add(text, value)
+                    profile.quantities += 1
+                }
+            }
+        }
+
+        return result
+    }
+}
+
 // What the information sheet says of a table and of each of its columns.
 impl Panel
 {
@@ -2819,79 +2911,107 @@ impl Panel
         let shown = Math.min(.document.columns.count, ProfiledColumnLimit)
         if shown and .kinds.count >= shown
         {
-            .profileColumns()
-            data.add(.Columns, group: true)
-            for column in shown
+            // An indexed table is read from its file, which only a worker does.
+            if .document.isIndexed() and .profiles.count != shown
             {
-                data.addText(.document.columns[column], .profileText(column))
+                .requestProfiles()
+            }
+            else
+            {
+                .profileColumns()
             }
 
-            if .document.columns.count > shown
+            data.add(.Columns, group: true)
+            if .profiles.count != shown
             {
-                data.addText("…", Format.toString(texts().ui_MoreColumns, .document.columns.count - shown))
+                data.addText("…", .profileFailed ? texts().ui_ProfileFailed : texts().ui_Profiling)
+            }
+            else
+            {
+                for column in shown
+                {
+                    data.addText(.document.columns[column], .profileText(column))
+                }
+
+                if .document.columns.count > shown
+                {
+                    data.addText("…", Format.toString(texts().ui_MoreColumns, .document.columns.count - shown))
+                }
             }
         }
 
         data.describe(sheet)
     }
 
-    // Counts what each profiled column holds, once.
+    // Counts what each profiled column holds, once, on the calling thread.
     mtd profileColumns()
     {
-        let shown = Math.min(.document.columns.count, ProfiledColumnLimit)
-        if .profiles.count == shown
+        if .profiles.count == .profiledColumns()
         {
             return
         }
 
-        .profiles.clear()
-        .profiles.resize(shown)
-        for index in .document.rowCount()
+        let request = .profileRequest()
+        .profiles   = .document.profileColumns(ref request)
+    }
+
+    mtd const profiledColumns()->u64 => Math.min(.document.columns.count, ProfiledColumnLimit)
+
+    private mtd const profileRequest()->ProfileRequest
+    {
+        var result: #returntype
+        result.columns = .profiledColumns()
+        result.numeric = .numeric
+        result.kinds   = .kinds
+        return result
+    }
+
+    // Starts the worker that profiles an indexed table, whose records it has to read from the file.
+    private mtd requestProfiles()
+    {
+        // A load in progress or a retiring worker reports the change itself, and the sheet asks again.
+        if .load.isPending() or .profileLoad.isPending() or .profileFailed
         {
-            let row = .document.row(index)
-            for column in shown
+            return
+        }
+
+        .profileStale = false
+        .profileQuery = .profileRequest()
+        .profileSource = .document
+        let view = me
+        .profileLoad.start(func|view|()->Array!{ColumnProfile} fail => view.profileSource.profileColumns(ref view.profileQuery), me)
+    }
+
+    private mtd finishProfiles()
+    {
+        let cancelled = .profileLoad.task.isCancelled()
+        var answer: Array!{ColumnProfile}
+        let failure   = .profileLoad.finishDiagnostic(ref answer)
+        .profileSource = {}
+        if not .profileStale and not cancelled
+        {
+            if failure.kind == .None
             {
-                let profile = ref .profiles[column]
-                let text    = Latin1.trim(.document.cell(row, column))
-                if not text.count
-                {
-                    profile.empty += 1
-                    continue
-                }
-
-                if column < .kinds.count
-                {
-                    let kind = .kinds[column]
-                    var value: f64
-                    if (kind == .Integer and
-                        (not quantityOf(text, ref value) or
-                         Utf8.contains(text, ".") or
-                         (Utf8.contains(text, ",") and not isThousands(text)))) or
-                       (kind == .Decimal and not quantityOf(text, ref value)) or
-                       (kind == .Date and not isDateCell(text))
-                    {
-                        profile.inconsistent += 1
-                    }
-                }
-
-                var value: f64
-                if column < .numeric.count and .numeric[column] and quantityOf(text, ref value)
-                {
-                    let quantity = Quantity.from(text, value)
-                    if not profile.quantities or quantity.compare(profile.minimum) < 0
-                    {
-                        profile.minimum = quantity
-                    }
-
-                    if not profile.quantities or quantity.compare(profile.maximum) > 0
-                    {
-                        profile.maximum = quantity
-                    }
-
-                    profile.sum.add(text, value)
-                    profile.quantities += 1
-                }
+                .profiles = #move answer
             }
+            else
+            {
+                .profileFailed = true
+            }
+        }
+
+        .services.informationChanged(me)
+    }
+
+    // Forgets the profiles of a table that changed, and stops the worker still counting them.
+    private mtd dropProfiles()
+    {
+        .profiles.clear()
+        .profileFailed = false
+        if .profileLoad.isPending()
+        {
+            .profileStale = true
+            .profileLoad.task.cancel()
         }
     }
 

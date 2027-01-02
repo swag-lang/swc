@@ -81,10 +81,10 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
   matching VisiData. VisiData also shows histogram bars and can open every matching row.
   [Dataset](https://github.com/nytimes/covid-19-data/blob/master/us-states.csv) ·
   [VisiData](https://github.com/saulpw/visidata#readme).
-- Evidence: the information sheet still computes its column profiles on the GUI thread. Larger
-  distributions, exact error counts by source scope, duplicate rows and lightweight grouping
+- Evidence: indexed tables profile their columns on a cancellable worker; tables held decoded still
+  profile them on the GUI thread when the information sheet opens. Larger distributions, exact error counts by source scope, duplicate rows and lightweight grouping
   remain unavailable.
-- Next: move larger profiles into cancellable analysis, support filtered scopes, and add
+- Next: run frequency reports as cancellable analysis, support filtered scopes, and add
   distributions and duplicate/group reports with navigation to every matching source row.
 - Done when: each report states whether its scope is exact or sampled, high cardinality remains
   bounded, matching source rows are reachable, and long analysis can be cancelled.

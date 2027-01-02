@@ -1,3 +1,3 @@
-updated: 20270102T102806Z
-doing: Prompt 3: scalar conversion optimizer StrictSafety batch
-files: tests/native/optimizer/truncated_int_to_float.swg
+updated: 20270102T102830Z
+doing: Prompt 3: scalar branches optimizer StrictSafety batch
+files: tests/native/optimizer/{switch_case_ranges,order_selects}.swg

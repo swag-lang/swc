@@ -1,0 +1,1 @@
+Je prends uniquement voice.continue.swg, comme coordonné avec root; board relu, aucune autre claim exacte. Probe StrictSafety, conserver uniquement après Safe + Release Linux + Windows Release check-only.

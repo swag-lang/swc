@@ -1,3 +1,3 @@
-updated: 20270102T110654Z
-doing: Prompt 3: lot 98 optimizer scalar short circuit and rotate
-files: tests/native/optimizer/short_circuit_past_join.swg; tests/native/optimizer/variable_rotate.swg
+updated: 20270102T110733Z
+doing: Prompt 3: lot 99 optimizer register and copy scalar tests
+files: tests/native/optimizer/post_ra_claimed_store.swg; tests/native/optimizer/physical_copy_intervals.swg

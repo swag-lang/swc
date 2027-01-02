@@ -37,12 +37,13 @@ structured fields, and timelines across local logs.
 
 - Tags: #feature #ui
 - Evidence: JSON Lines, logfmt, key-value prefixes, and common application envelopes carry level,
-  timestamp, logger, thread, request, trace, and message fields. The event list reads only a date
-  and a severity that open a line, so the reader cannot expose, select, filter, or correlate the
-  fields of a JSON or logfmt record. For JSON Lines, app.scope.json.001 owns the general data tree;
+  timestamp, logger, thread, request, trace, and message fields. The event list reads a date and a
+  severity that open a line, and the level, time and message members of a one-line JSON record
+  (the row of a long record shows those within its first 256 bytes). The reader cannot expose,
+  select, filter, or correlate the other fields, and logfmt fields are not read. For JSON Lines, app.scope.json.001 owns the general data tree;
   the log surface owns event-oriented presentation and field conventions.
-- Next: define a bounded record/field adapter with JSON Lines first and logfmt second, retaining the
-  exact raw event beside normalized fields.
+- Next: extend the JSON record reading into a bounded record/field adapter that keeps the exact
+  raw event beside its fields, then add logfmt.
 - Done when: detected fields and parse confidence are visible, columns can be selected and
   filtered, nested values remain inspectable, duplicate/malformed fields link to their byte range,
   multiline messages stay intact, and switching back to raw text preserves the event.

@@ -756,7 +756,7 @@ private func readLogHeadings(fileName, identity: string, spans: [..] const LogHe
         let prefix = LogPrefix.parse(line)
         result.add({line: safeMediaText(line),
                     severity: line[prefix.severityStart until prefix.severityEnd],
-                    message: safeMediaText(line[prefix.messageStart to])})
+                    message: safeMediaText(line[prefix.messageStart until prefix.messageEnd])})
     }
 
     if not version.sameVersion(try file.version())

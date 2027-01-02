@@ -238,3 +238,24 @@ func cellText(list: *ListCtrl, row, column: u32)->String
     completeTextReads(ref host, text)
     Swag.require(text.residentStart == 0 and not text.logNavigation.events)
 }
+
+// A JSON record states its level, time and message in members, in any order.
+#test
+{
+    const Source = "{\"level\":\"warn\",\"time\":\"2024-05-01T10:00:01.250Z\",\"msg\":\"slow \\\"disk\\\"\"}\n{\"ts\":1714557602,\"ctx\":{\"level\":\"debug\",\"tags\":[\"}\"]},\"severity\":\"ERROR\",\"message\":\"failed\"}\n{\"time\":1714557603500,\"level\":30,\"msg\":\"ready\"}\n{\"name\":\"no event\"}\n"
+    let fileName = Testing.tempFilePath("scope-log-json-", ".log")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllText(fileName, Source)
+
+    var host: Testing.HeadlessHost
+    let view = openLog(ref host, fileName)
+    defer host.shutdown()
+    let window = assume cast(*ViewerWindow, view.ancestorByType!{ViewerWindow}())
+    Swag.require(window.runCommand(ViewerCommands.Outline))
+    completeLogIndex(ref host, view)
+    let list = view.logNavigation.events!.list
+    Swag.require(list.lineCount() == 3)
+    Swag.require(cellText(list, 0, 1) == "warn" and cellText(list, 1, 1) == "ERROR" and cellText(list, 2, 1) == "30")
+    Swag.require(cellText(list, 0, 2) == "slow \\\"disk\\\"" and cellText(list, 2, 2) == "ready")
+    Swag.require(Utf8.contains(cellText(list, 1, 0), "10:00:02") and Utf8.contains(cellText(list, 2, 0), "10:00:03"))
+}

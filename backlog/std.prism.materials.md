@@ -121,7 +121,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   monotonically and that colors match a CPU reference. `Prism.RenderSettings.autoExposure`
   meters the scene: a compute pass builds a 64-bin histogram of log2 luminance over a half-size
   copy of the scene color, a one-thread pass averages it between the 10th and 90th percentiles
-  (Unreal's histogram exposure), clamps the result to an EV100 range, applies the compensation
+  (a histogram exposure), clamps the result to an EV100 range, applies the compensation
   and adapts toward it exponentially in time; the output pass reads the exposure from a buffer,
   so nothing goes back to the CPU. Off by default: manual exposure stays the reference. A Vulkan
   test checks the stored EV100 against a CPU meter of the same histogram for a uniform and a
@@ -608,7 +608,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   a G-buffer rules out MSAA at a sane cost. The micro-polygon goal makes per-triangle overdraw
   and material cost the limit at scale.
 - Decision for opaque and alpha-masked surfaces: no classic G-buffer deferred path. The target
-  is a visibility buffer, as Nanite and the meshlet renderers use. Geometry rasterizes instance
+  is a visibility buffer. Geometry rasterizes instance
   and triangle identifiers, then a compute resolve shades each pixel once per material. Shading
   cost then no longer depends on triangle count or overdraw, which is the step toward meshlets
   and virtualized geometry. The clustered forward path uses a depth prepass and shares the
@@ -1106,7 +1106,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Tags: #feature #gpu #rendering #api #3d
 - Evidence: every material is a glTF material evaluated by Prism's built-in material functions,
   so an application cannot add a procedural surface, an animated effect or a custom lighting
-  response without changing the module. Treatment Station’s Unreal materials connect vertex
+  response without changing the module. Treatment Station’s editor materials connect vertex
   paint, height blends and world-aligned projections to the same PBR inputs. The importer can
   translate individual texture operations and uses a representative layer where those signals
   cannot be expressed as a texture binding.
@@ -1119,7 +1119,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   the procedural subset and keep any unresolved material reference explicit.
 - Progress: a scene owns Swag shader assets produced by any importer. Materials reference them
   by index. The raster pipeline links the source into the pass and cooks it through ShaderCache.
-  The Unreal importer lowers connected vertex-color, constant, parameter, arithmetic and color
+  The editor package importer lowers connected vertex-color, constant, parameter, arithmetic and color
   blend nodes to Swag, and reports the number of shader assets in the import report. Sponza's
   Interchange materials share one shader asset with per-material Phong inputs. Following its
   diffuse pins increased the scene from 19 to 27 images. The conversion remains approximate while the Interchange function is
@@ -1129,7 +1129,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   through the regular texture residency path. The shader receives world and UV gradients for
   forward and visibility-resolved sampling. The cook test switches texels on a draw using one
   shader asset and verifies ordinary cache reuse.
-  The real UE5.3 `MI_PrototypeGrid_Gray` instance uses its nested material function and original
+  The real 5.3 `MI_PrototypeGrid_Gray` instance uses its nested material function and original
   checker mask on the cube and ramp supplied with FreePalestine. The shader input carries
   the draw's origin, model axes and geometric normal so the grid follows the mesh. The native
   cube comparison shows the authored grid and subdivisions on all visible faces.
@@ -1145,7 +1145,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   the HLSL-to-Swag path with painted architecture, procedural paving and cel-shaded characters.
   Authored numeric values fit in the material record when possible, which lets differently
   colored material instances reuse a shader source.
-- Next: extend Unreal translation
+- Next: extend editor material translation
   to nested material functions, texture objects, masks, and overrides. Validate shader bindings
   in a streamed catalog and keep shader code available in a packaged scene.
 - Next: extend the shader interface to normals, emission, opacity and deformation. Share
@@ -1157,7 +1157,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   the resulting graph at a trim edge and across placements. Use the
   same inputs for forward, deferred, shadow and traced shading.
 - Next: preserve independent roughness and metallic reads when their UV sets or texture
-  transforms differ. The Unreal importer packs both into one texture reference and flags
+  transforms differ. The editor package importer packs both into one texture reference and flags
   combinations with different coordinates. Verify on a mesh with two distinct UV sets.
 - Done when: a test material defined by a fragment renders identically in the raster and traced
   passes, and editing its source updates the running view without a hitch. The layered wall
@@ -1174,7 +1174,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   offset lowered object RGB mean absolute error from 34.43 to 20.80 out of 255 in the
   three-quarter view but left a bright rim and interior patches. The experiment was reverted. The
   controlled paper panels in `render-benchmark/reports/paper/report.html` use explicit Cycles
-  translucent nodes. Unreal 5.9 reports that its importer ignores the extension.
+  translucent nodes. The reference engine reports that its importer ignores the extension.
 - Done when: both renderers use the same transmission maps and the remaining difference in
   contrast is explained or corrected without darkening backlit paper beside a front occluder.
 
@@ -1232,8 +1232,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   two layers reduced RGB mean absolute error from 29.11 to 15.44 with amber first and
   27.78 to 15.46 with cyan first. The single-sheet control was byte-identical. Under a
   uniform sky the Vulkan floor sample is (18, 61, 20) in both orders and (79, 66, 22)
-  under amber alone. The room remains darker and more saturated than Cycles. The Lumen
-  import shows no tint on the floor. Probe rays still ignore layers beyond the second
+  under amber alone. The room remains darker and more saturated than Cycles. The reference
+  engine shows no tint on the floor. Probe rays still ignore layers beyond the second
   and treat one clear volume instance as one layer, including its exit.
 - Calibration: in Blender 5.3.1 an isolated Principled interface with unit IOR and
   a white world returned 0.291548 in linear blue for a glTF input of 0.085. It takes
@@ -1396,9 +1396,9 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Tags: #feature #conformance #gpu #rendering #api #3d
 - Evidence: `Scene.waterSurfaces` reaches `RenderView.waterBodies` through `Prism.View`.
   Scope opens Treatment Station with two bounded surfaces placed from the serialized Blueprint
-  planes. Prism supplies their optics and waves. The Unreal material has yet to supply
+  planes. Prism supplies their optics and waves. The editor material has yet to supply
   the optical coefficients or the authored motion.
-- Next: check which water coefficients Unreal serializes for an editor material and define their
+- Next: check which water coefficients the package of an editor material holds and define their
   mapping to `WaterSurface`, beginning with tint, extinction, ripples and flow on the two pools.
   Compare imported and explicitly authored pairs with different absorption, turbidity,
   ripple strength and current. Record units, defaults and unsupported parameters. Verify
@@ -1904,15 +1904,15 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   supported expressions through the graph. Moving casters refresh virtual shadow pages.
   A CPU fixture moves a square out of the center with an indexed texture and cooks
   vertex and mesh variants for depth, picking, shadows and the G-buffer.
-- Comparison: The isolated UE 5.9 mesh uses WindSpeed 2, WindScale 0.8 and
+- Comparison: The isolated mesh in the reference engine uses WindSpeed 2, WindScale 0.8 and
   Displacement Depth -0.1. In 13 offscreen editor frames the upper contour stayed
-  on the same pixel. The UE view looked gray and Prism showed the red logo. Prism
+  on the same pixel. Its view looked gray and Prism showed the red logo. Prism
   showed subtle local motion in close-up. The separate Kite sequence also contains
   transform, skeletal and Control Rig tracks. Its animation was not evaluated here.
 - Next: Compare both engines with synchronized playback, identical lighting and
   verified realtime clocks. Check previous normals on rotating objects and history
   during mip changes. Extend bounds analysis to more graph operations.
-- Done when: Compare matched views and times with the Unreal material. Verify moving
+- Done when: Compare matched views and times with the source material. Verify moving
   silhouettes, shadows and motion vectors on the kite and an independent fixture,
   including a camera cut and mip transitions. Keep the import diagnostic until
   every required input is represented.

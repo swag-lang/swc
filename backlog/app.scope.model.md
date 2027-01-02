@@ -3,14 +3,14 @@
 Swag Scope shows glTF, Wavefront OBJ, FBX, COLLADA, 3D Studio, USD and 3MF scenes in
 `apps/modules/swagscope/src/viewers/model/`. STL and PLY meshes open too. The viewer owns navigation,
 inspection, and presentation. The `std/prism` module owns common scene import, the scene model,
-and rendering. Scope owns the [Unreal editor package reader](#appscopemodel015--resolve-unreal-dependencies-across-installed-content-roots).
-See [Prism's validation backlog](std.prism.validation.md#stdprismvalidation017--add-unreal-editor-maps-to-scene-import-coverage)
+and rendering. Scope owns the [editor package reader](#appscopemodel015--resolve-package-dependencies-across-installed-content-roots).
+See [Prism's validation backlog](std.prism.validation.md#stdprismvalidation017--add-editor-maps-to-scene-import-coverage)
 for native map fixtures.
 
-For native Unreal showcases, start with [direct loading in Prism](std.prism.import.md#stdprismimport044--open-unreal-editor-scenes-through-prism).
+For native editor showcases, start with [direct loading in Prism](std.prism.import.md#stdprismimport044--open-editor-scenes-through-prism).
 Resolve package and content dependencies in .015–.022 and .036–.041, then qualify generated
 placements, shading, animation and effects in .023–.034 and .042–.052. Test resource limits
-in .035 and the full result in [the showcase comparison](std.prism.validation.md#stdprismvalidation037--qualify-interior-and-forest-unreal-showcases-in-prism).
+in .035 and the full result in [the showcase comparison](std.prism.validation.md#stdprismvalidation037--qualify-interior-and-forest-editor-showcases-in-prism).
 
 The viewer follows the Silence charter and exposes its commands in the Lens.
 
@@ -233,7 +233,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Next: the requirement now names the state that failed; read it on the next failure.
 - Done when: the failure has a cause, fixed in the view or in the test.
 
-### app.scope.model.015 — Resolve Unreal dependencies across installed content roots
+### app.scope.model.015 — Resolve package dependencies across installed content roots
 
 - Tags: #feature #conformance #robustness #3d
 - Evidence: `/Game` and local project plugin mounts, including `Plugins/GameFeatures`, resolve
@@ -249,7 +249,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   Engine stock shapes are identified as substitutions and independent placements remain visible.
 - Related: app.scope.model.017, std.prism.import.001, std.prism.validation.017.
 
-### app.scope.model.016 — Preserve Unreal Landscape holes and surface coverage
+### app.scope.model.016 — Preserve landscape holes and surface coverage
 
 - Tags: #feature #conformance #rendering #3d
 - Evidence: the Landscape reader emits a full indexed grid from the height texture or saved collision
@@ -259,12 +259,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   [Landscape mesh reader](../apps/modules/swagscope/src/viewers/model/unreal/landscape.swg)
 - Next: save a two-tile Landscape with a visibility hole spanning the seam and geometry below it.
   Trace the visibility layer allocation and compare any hole information in editor collision data.
-- Done when: the hole silhouette agrees with Unreal from above and below, neighboring tiles meet,
+- Done when: the hole silhouette agrees with the source editor from above and below, neighboring tiles meet,
   and depth and shadows respect the opening. The report names a missing mask if only height data
   remains available.
 - Related: app.scope.model.019, app.scope.model.025, std.prism.geometry.002.
 
-### app.scope.model.017 — Report visible omissions and their causes in Unreal previews
+### app.scope.model.017 — Report visible omissions and their causes in editor package previews
 
 - Tags: #bug #conformance #robustness #3d
 - Evidence: `scope.model.unreal.report` distinguishes unavailable resources, substitutions,
@@ -286,8 +286,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.018 — Cover editor package versions, tables and external payloads
 
 - Tags: #feature #conformance #robustness #archive #3d
-- Evidence: `Package.decode` accepts legacy header markers -9 through -7, UE4 object versions
-  516–522 and UE5 object versions 1003–1018. These gates admit several layouts without proving
+- Evidence: `Package.decode` accepts legacy header markers -9 through -7, version 4 object versions
+  516–522 and version 5 object versions 1003–1018. These gates admit several layouts without proving
   every combination of custom versions. Unversioned packages and compressed tables are rejected.
   Editor bulk supports inline and local trailer data. Legacy bulk also reads adjacent
   .ubulk ranges with explicit offsets. Split exports, nonlocal trailers, optional payloads
@@ -305,11 +305,11 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.019 — Recover available Landscape data without Oodle
 
 - Tags: #feature #conformance #3d
-- Evidence: the original Asian Village UE5.5 import retained all 64 height patches through
+- Evidence: the original Asian Village 5.5 import retained all 64 height patches through
   collision when Oodle was unavailable. With Core's Kraken decoder, the map now imports 91
   images without an external library. The image count alone does not establish per-channel
   weight fidelity. Other Oodle variants can still require an external decoder.
-  [UE5.5 map and sources](https://github.com/FahimKamal/UE5_HybridRPG/tree/e755e25cceb72186b53cf8b177979082cf67d975/HybridRPG/Content/Asian_Village)
+  [5.5 map and sources](https://github.com/FahimKamal/UE5_HybridRPG/tree/e755e25cceb72186b53cf8b177979082cf67d975/HybridRPG/Content/Asian_Village)
   · [Historical sources](https://github.com/FahimKamal/UE5_HybridRPG/tree/2b4ed88749ccad32f49528ba39501b1a717a5460/HybridRPG/Content/Asian_Village)
 - Next: make a mixed fixture with readable and blocked tiles and channels. Check explicit,
   verifiably associated texture alternatives and the collision-only path for each affected tile.
@@ -336,24 +336,24 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Related: app.scope.model.018, app.scope.model.019, app.scope.model.029, app.scope.model.036,
   app.scope.model.038.
 
-### app.scope.model.021 — Preserve authored static mesh LODs and define Nanite fallback
+### app.scope.model.021 — Preserve authored static mesh LODs and define virtualized mesh fallback
 
 - Tags: #feature #conformance #3d
-- Evidence: UE4 uses the LOD0 editor source. UE5 tries `HiResMeshDescription` first and falls
+- Evidence: version 4 uses the LOD0 editor source. Version 5 tries `HiResMeshDescription` first and falls
   back to other available editor payloads. The importer does not preserve the authored LOD chain,
-  screen-size thresholds or Nanite resource pages. A source FBX or saved collision can stand in for absent geometry.
-  Action Roguelike UE5.8 `TestLevel` exposes collision substitutes and unavailable meshes.
-  SakuraDays UE5.8 stores a second count for the serialized names in its mesh attributes
+  screen-size thresholds or virtualized geometry pages. A source FBX or saved collision can stand in for absent geometry.
+  Action Roguelike 5.8 `TestLevel` exposes collision substitutes and unavailable meshes.
+  SakuraDays 5.8 stores a second count for the serialized names in its mesh attributes
   and can save a uniform name array once. Reading both forms restores the cafe, houses,
   cherry trees and hills, increasing the saved street from 84,986 to 764,629 triangles.
   [Static mesh reader](../apps/modules/swagscope/src/viewers/model/unreal/mesh.swg)
   · [Action Roguelike TestLevel](https://github.com/TomLooman/ActionRoguelike/blob/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike/Maps/TestLevel.umap)
-- Next: compare a native three-LOD mesh and a Nanite mesh with exposed fallback geometry.
+- Next: compare a native three-LOD mesh and a virtualized mesh with exposed fallback geometry.
   Resolve authored source order, per-LOD section bindings and build settings. Inventory what remains
-  available for a Nanite-only asset before deciding whether to read resource pages.
+  available for an asset with virtualized geometry only before deciding whether to read resource pages.
 - Done when: the chosen LOD and each section's material are reproducible at the reference view
-  distances. A Nanite-only or unsupported mesh identifies which source or substitute it used.
-  Prism's own mesh cooking can consume the chosen geometry independently of Unreal page formats.
+  distances. A mesh with virtualized geometry only, or an unsupported one, identifies which source or substitute it used.
+  Prism's own mesh cooking can consume the chosen geometry independently of those page formats.
 - Related: app.scope.model.018, app.scope.model.036, std.prism.geometry.001.
 
 ### app.scope.model.022 — Preserve World Partition placement and selected Data Layers
@@ -391,12 +391,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   has no spline-mesh deformation path or general path for a construction script's generated output.
   City of Light opens its saved `UsdStageActor` through the native USD reader and parents the
   stage beneath the saved root component. The authored desk scene imports with seven meshes
-  and zero missing dependencies. Stage root files must resolve inside the Unreal project.
+  and zero missing dependencies. Stage root files must resolve inside the source project.
   [Component reader](../apps/modules/swagscope/src/viewers/model/unreal/scene.swg)
   · [Native component fields](../apps/modules/swagscope/src/viewers/model/unreal/package.swg)
 - Next: compare a parent and child Blueprint with an instanced override, an attached component,
   and a spline mesh with bent geometry and roll. Trace which authored results persist in editor
-  data and which need evaluated output exported by Unreal.
+  data and which need evaluated output exported by the source editor.
 - Done when: supported saved results preserve inheritance, explicit overrides, transform hierarchy
   and spline geometry. Components with only unevaluated runtime behavior are identified and nearby
   static components still open.
@@ -423,7 +423,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #conformance #rendering #3d
 - Evidence: the tile palette has four entries. More allocations reject the exact weight path,
   and collision IDs provide only the dominant layer per sample. Static material extraction can
-  recover layer PBR inputs, while height, slope and world-aligned blends can differ from Unreal
+  recover layer PBR inputs, while height, slope and world-aligned blends can differ from the source editor
   even with all textures available. Asian Village is a reference for its automatic slope layer.
   [Weight sampling](../apps/modules/swagscope/src/viewers/model/unreal/landscape.swg)
   · [Landscape graph extraction](../apps/modules/swagscope/src/viewers/model/unreal/landscapematerial.swg)
@@ -505,7 +505,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   override can preview its inherited color, normal or roughness while staying approximate.
   The cliff still needs the world-aligned functions and DistanceFieldApproxAO for the
   full layered result. See std.prism.gi.177 for the scene query. Check per-output
-  texture requirements and compare to Unreal.
+  texture requirements and compare to the source editor.
   In an isolated test remove projected decals together with their materials. Leaving
   the projectors alive with default white materials painted the rock white and set
   roughness to one. This was a fixture error. Recheck with the actual decal materials
@@ -581,12 +581,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.030 — Extend baked lighting and reflection capture coverage
 
 - Tags: #feature #conformance #rendering #3d
-- Evidence: built lighting is restricted to a supported UE4.26 rendering layout and matching
+- Evidence: built lighting is restricted to a supported 4.26 rendering layout and matching
   registry custom versions. The reader can attach selected lightmaps, shadow masks, a baked light
   volume and HDR captures. Other versions, virtual-texture lightmaps and multiple attached
   light volumes need coverage.
   [Build data registry reader](../apps/modules/swagscope/src/viewers/model/unreal/builtlighting.swg)
-- Next: compare a UE4.26 control to a UE5 map with a saved `MapBuildDataRegistry`, generated
+- Next: compare a 4.26 control to a version 5 map with a saved `MapBuildDataRegistry`, generated
   lightmap UVs and two or more captures. Inspect object GUID bindings, atlas types and the stored
   volumetric and virtual-texture variants.
 - Done when: supported bakes attach to the correct meshes, light and capture positions across
@@ -598,7 +598,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Tags: #feature #conformance #rendering #3d
 - Evidence: saved camera transforms, aspect, orthographic dimensions and the serialized horizontal
-  FOV of cinematic cameras reach Prism. When Unreal omits the effective angle, the reader
+  FOV of cinematic cameras reach Prism. When the package omits the effective angle, the reader
   can derive it from a saved filmback and focal length. Manual camera exposure and its
   compensation reach the renderer independently of scene metering, and auto-exposure limits
   can blend individually with the scene. The AV Environment junction and track captures
@@ -613,30 +613,30 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   are attributed to the sequence and camera.
 - Related: app.scope.model.017, app.scope.model.029, app.scope.model.033, std.prism.025.
 
-### app.scope.model.032 — Bind Unreal skeletal meshes to Prism skins
+### app.scope.model.032 — Bind imported skeletal meshes to Prism skins
 
 - Tags: #feature #conformance #3d
-- Evidence: supported UE5 skeletal packages expose editor LOD0 triangles in the reference pose.
+- Evidence: supported version 5 skeletal packages expose editor LOD0 triangles in the reference pose.
   The reader skips the reference bones and section weight data when constructing the scene mesh.
-  The FreePalestine UE5.3 `ClothPlane` package uses the same editor section layout. Its
+  The FreePalestine 5.3 `ClothPlane` package uses the same editor section layout. Its
   882 triangles now import in the saved pose and add 8,820 placed triangles to the city.
   The original cloth simulation still requires an evaluated result or deformation support.
-  The city also includes earlier UE5 editor assets with 8-bit weights. Scope now opens Manny
-  Simple (92,178 triangles), Quinn (87,280) and the UE4-style Mannequin (41,052) in their saved
+  The city also includes earlier version 5 editor assets with 8-bit weights. Scope now opens Manny
+  Simple (92,178 triangles), Quinn (87,280) and the version 4 Mannequin (41,052) in their saved
   reference poses, keeping both material slots on each mesh.
-  Action Roguelike UE5 `AnimPerfTests` has 24 SKM_Manny placements sharing a 92,178-triangle mesh
+  Action Roguelike version 5 `AnimPerfTests` has 24 SKM_Manny placements sharing a 92,178-triangle mesh
   and reports zero Prism skins and clips.
   [AnimPerfTests map](https://github.com/TomLooman/ActionRoguelike/blob/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike/Performance/Maps/AnimPerfTests.umap)
   · [Skeletal mesh reader](../apps/modules/swagscope/src/viewers/model/unreal/skeletalmesh.swg)
 - Next: resolve the section bone maps and skeleton hierarchy in a two-joint fixture and
   SKM_Manny. Decode normalized influences and inverse binds in Prism coordinates, including
   the section-local to skeleton index mapping. Inventory which other editor versions need readers.
-- Done when: the shared mesh retains sections and material slots, its bind pose matches Unreal,
+- Done when: the shared mesh retains sections and material slots, its bind pose matches the source editor,
   and set poses deform sampled vertices correctly on multiple placements. Invalid or unavailable
   skin inputs identify the fallback to reference pose.
 - Related: app.scope.model.021, app.scope.model.033, std.prism.025.
 
-### app.scope.model.033 — Play authored Unreal animation clips
+### app.scope.model.033 — Play authored animation clips
 
 - Tags: #feature #conformance #3d
 - Evidence: the current path yields the reference mesh and no `AnimSequence` tracks.
@@ -644,7 +644,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   importer handling. Current support does not evaluate Animation Blueprints or animation graphs.
 - Next: bind a native sequence to the two-joint fixture and SKM_Manny using .032. Read the
   saved translation, rotation and scale channels and synchronize sample times. Identify the
-  source forms that require codec support or evaluated output from Unreal.
+  source forms that require codec support or evaluated output from the source editor.
 - Done when: selecting a clip reproduces joint poses, timing, looping and supported root motion
   at measured frames. Unknown codecs and missing skeleton bindings name the clip and keep the
   reference-pose mesh usable.
@@ -664,13 +664,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   data and reports components that require unavailable evaluation.
 - Related: app.scope.model.032, app.scope.model.033, std.prism.025.
 
-### app.scope.model.035 — Bound Unreal map import and hand admitted resources to cooking
+### app.scope.model.035 — Bound editor map import and hand admitted resources to cooking
 
 - Tags: #optim #test #robustness #memory #3d #streaming
 - Evidence: static mesh payloads over 1 MiB and package images over 65,536 pixels stay in their
   package. Prism receives their file ranges with a decoder and reads them on demand, so
   the import writes no temporary file. Counts are bounded by the bytes that hold them, and
-  Prism's cook budget decides what is too large. The full UE5 Electric Dreams map, with 15,174
+  Prism's cook budget decides what is too large. The full version 5 Electric Dreams map, with 15,174
   external actors, 1,852 meshes, 1,994,278 instances and 393 images, imports without a missing
   dependency in about 2 s from a warm file cache, and in about 5 s when no file of the map is
   cached, on a 20-thread laptop without the renderer. Three of its meshes,
@@ -692,13 +692,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   upload and 0.9 to 1.6 s the first frame, which costs about as much as the next ones. In the
   displayed scene the process holds about 10 GB, and
   half of the samples of the frame thread are in the CPU cut of about 7,000 cluster hierarchies a
-  frame (`Renderer.measureMeshClusters`), which the GPU cut is meant to replace. The UE5.4
+  frame (`Renderer.measureMeshClusters`), which the GPU cut is meant to replace. The 5.4
   [Door of Heaven map](https://github.com/Ritvik-io/DoorOfHeaven/tree/0bba3ebd9036e86b12ed2bfd36c3b45bc37a3024)
   with 185 external actors imported 8,644,673 placed triangles, 3,883,165 streamed vertices
   and 54 file-backed images out of 62. The engine sky mesh and HDRIBackdrop were unavailable.
-  The UE5 [Obriy landscape](https://github.com/ukma-ue-simulation-course-2026/UE5_Landscape_Project/tree/4d3df82909e0577e3f57dbbbf7701b1670958b87)
+  The version 5 [Obriy landscape](https://github.com/ukma-ue-simulation-course-2026/UE5_Landscape_Project/tree/4d3df82909e0577e3f57dbbbf7701b1670958b87)
   imported 34,843,692 placed triangles, 8,215 instances, 3,207,168 staged vertices and all 14
-  images, including the Fab Megascans ground textures. Only the engine sky sphere was missing.
+  images, including the scanned ground textures. Only the engine sky sphere was missing.
 - Reproduce shutdown separately. With the full Electric Dreams map open over
   native Release MCP, close stdin after 75–105 s of fixed-camera statistics.
   Repeated runs ended with `error: value is null` and exit code 0xffffffff,
@@ -724,12 +724,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   same counts and valid cache entries under the documented budgets.
 - Related: app.scope.model.017, app.scope.model.022, std.prism.import.003, std.prism.streaming.040.
 
-### app.scope.model.036 — Define coverage for cooked Unreal packages and containers
+### app.scope.model.036 — Define coverage for cooked packages and containers
 
 - Tags: #design #conformance #archive #3d
 - Evidence: the supported entry point is the versioned editor package. The package checks reject
   cooked and unversioned layouts, and the resource readers expect editor mesh and texture data.
-  Unreal `.pak` and IoStore `.utoc`/`.ucas` resources do not enter this reader. Prism's own scene
+  Cooked `.pak` and `.utoc`/`.ucas` resources do not enter this reader. Prism's own scene
   cooking consumes the scene after import.
 - Next: cook a small authorized native map and inventory an unencrypted loose build, a PAK
   build and an IoStore build. Check the package schema requirements and runtime mesh sections,
@@ -740,7 +740,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   instead of a generic editor decode failure.
 - Related: app.scope.model.018, app.scope.model.020, app.scope.model.021, app.scope.model.022.
 
-### app.scope.model.037 — Define coverage for unsupported Unreal scene component families
+### app.scope.model.037 — Define coverage for unsupported scene component families
 
 - Tags: #design #conformance #rendering #3d
 - Evidence: scene dispatch recognizes specific component classes. Niagara and Cascade emitters,
@@ -755,10 +755,10 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   names each omitted visible class and count in the fixture. The rest of the map stays navigable.
 - Related: app.scope.model.017, app.scope.model.023, app.scope.model.034, std.prism.materials.006.
 
-### app.scope.model.038 — Qualify Unreal bulk compression and native decoder diagnostics
+### app.scope.model.038 — Qualify package bulk compression and native decoder diagnostics
 
 - Tags: #test #conformance #robustness #archive #3d
-- Evidence: UE5 bulk buffers support stored blocks, LZ4 and independent Kraken blocks in
+- Evidence: version 5 bulk buffers support stored blocks, LZ4 and independent Kraken blocks in
   Core. The Swag decoder matched reference output for 26,793 blocks from three UE projects.
   Unsupported variants can use a process-adjacent Oodle library or `SWAGSCOPE_OODLE_LIBRARY`.
   Legacy local bulk can use zlib. Meshes, textures and terrain can all request compressed data.
@@ -771,7 +771,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   Failure on one resource keeps unrelated meshes, textures and terrain usable.
 - Related: std.core.096, app.scope.model.017, app.scope.model.018, app.scope.model.019, std.prism.validation.017.
 
-### app.scope.model.039 — Select maps and previewable assets from an Unreal project
+### app.scope.model.039 — Select maps and previewable assets from an editor project
 
 - Tags: #feature #ui #3d
 - Evidence: opening a `.uproject` tries the configured editor and game maps, then a root
@@ -785,7 +785,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   previews available through the same entry point.
 - Related: app.scope.model.015, app.scope.model.017, app.scope.model.022.
 
-### app.scope.model.040 — Resolve Unreal redirects and object identities across mounts
+### app.scope.model.040 — Resolve package redirects and object identities across mounts
 
 - Tags: #feature #conformance #3d
 - Evidence: Tormented Shrine uses standalone ObjectRedirector packages for a moved stone pillar,
@@ -830,14 +830,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   duplicates when its source is loaded.
 - Related: app.scope.model.023, app.scope.model.024.
 
-### app.scope.model.044 — Match Megascans material instances and packed channels
+### app.scope.model.044 — Match scanned material instances and packed channels
 
 - Tags: #feature #conformance #rendering #3d
 - Next: Sample a Fab mossy rock, leaf card and wet surface with different Bridge and Fab parent
   revisions. Trace parameter overrides, masks, normal orientation, alpha cutoffs, displacement and
   fuzz through the actual parent graph.
 - Done when: Compare linear base color, AO, roughness, metallic, normals, opacity, two-sided
-  transmission and silhouette to matched Unreal samples. Report any unsupported branch or proxy per
+  transmission and silhouette to matched source editor samples. Report any unsupported branch or proxy per
   input, including a missing master material.
 - Related: app.scope.model.026, app.scope.model.021.
 
@@ -887,7 +887,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.049 — Start large maps at a useful viewpoint
 
 - Tags: #feature #ui #3d
-- Evidence: the viewer opens on the first imported camera and uses the Unreal default near distance
+- Evidence: the viewer opens on the first imported camera and uses the source editor's default near distance
   for large-map close-ups. The editor's active viewport and selection among several cameras are
   still unknown.
 - Next: Compare multiple authored cameras, PlayerStart, editor bookmarks and a scene with only a
@@ -900,21 +900,21 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.050 — Preserve authored scene state beyond camera tracks
 
 - Tags: #feature #conformance #3d
-- Evidence: the Sakura Street UE5.8 editor map has a 720-second Level Sequence. Prism imports its
+- Evidence: the Sakura Street 5.8 editor map has a 720-second Level Sequence. Prism imports its
   ten keyed light channels, including lamps saved with zero intensity. At 270 seconds the sun
   reaches zero, the moon reaches 0.6 lux, and the seven lamps reach 500 lumens each. The editor
   actor/component locators retain numbered object identities. The sun also follows its authored
-  rotation, verified against the Unreal direction at five source times including both ends of its
+  rotation, verified against the source editor direction at five source times including both ends of its
   revolution. The SkyLight track drives the native scene environment, reaching 1.65 in the
   afternoon and 0.50 at midnight. Marked directional lights now drive the visible Prism
   atmosphere without recooking the ambient panorama. At the same capture pose, the mean blue
-  channel of an unobstructed midnight sky patch fell from 215 to 179, versus 97 in Unreal.
+  channel of an unobstructed midnight sky patch fell from 215 to 179, versus 97 in the source editor.
   Sakura's scalar `NightGlow` and vector `KeyDirection` collection curves drive 99 parameters
   of imported Swag shaders, including windows and lamp glass. Three map material approximations
   remain.
   [Sequence reader](../apps/modules/swagscope/src/viewers/model/unreal/sequence.swg)
 - Evidence: float tracks can also preserve unweighted cubic Hermite keys. The reader converts
-  tangents from value per Unreal tick to value per second. A tested curve reaches its analytic
+  tangents from value per source tick to value per second. A tested curve reaches its analytic
   midpoint and holds its final value through the playback end.
 - Next: Match atmospheric scattering, clouds and recaptured indirect lighting. Exercise section
   blends, mixed interpolation, weighted tangents, cubic transforms, a nested time range,
@@ -925,7 +925,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   scripts.
 - Related: app.scope.model.023, app.scope.model.031, app.scope.model.033.
 
-### app.scope.model.051 — Match Unreal mesh build settings and section attributes
+### app.scope.model.051 — Match source mesh build settings and section attributes
 
 - Tags: #feature #conformance #3d
 - Next: Compare MeshDescription, RawMesh and fallback representations of one asset with hard edges,
@@ -939,7 +939,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.052 — Translate dynamic showcase lighting intent into Prism settings
 
 - Tags: #design #conformance #rendering #3d
-- Evidence: the published UE5.3 Sponza map has a real-time skylight and a directional light
+- Evidence: the published 5.3 Sponza map has a real-time skylight and a directional light
   with indirect intensity 4. Its unbound post-process volume stores manual exposure with a
   10.5 EV bias and requests the engine texture `/Engine/MapTemplates/lut/LUT_Afternoon`.
   The published project does not include that engine asset.
@@ -948,16 +948,16 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   names the LUT when its package or layout is unavailable. The map uses the engine’s default
   film slope, toe and shoulder. Scope now carries those values and the supported unbound
   overrides into Prism’s log film response. Compare the remaining AP1 gamut processing,
-  custom clips and bounded color grading against explicit Unreal controls.
+  custom clips and bounded color grading against explicit source controls.
   City of Light's serialized HDRIBackdrop uses a 4,096 × 2,048 BGRE8 source panorama that
   Scope decodes as linear floating-point radiance and hands to Prism as its sky. Compare
-  remaining dome projection, ground and local lighting behavior with the Unreal reference.
+  remaining dome projection, ground and local lighting behavior with the reference capture.
 - Next: Capture one indirect interior and a backlit forest with direct light, sky, dynamic GI,
   contact and virtual shadows, reflections, atmosphere, volumetric fog and color grading isolated.
   Map project defaults, per-actor flags, volume overrides and lighting channels to Prism controls.
 - Done when: A matched camera and exposure comparison attributes each visible difference to missing
   data, translation or renderer capability. Document Prism equivalents and explicit fallbacks for
-  Lumen, virtual shadows and unsupported volume effects. No baked contribution is counted twice.
+  Dynamic global illumination, virtual shadows and unsupported volume effects. No baked contribution is counted twice.
 - Related: app.scope.model.029, app.scope.model.030, std.prism.validation.037.
 
 ### app.scope.model.053 — Show the statistics of a scene
@@ -973,13 +973,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   read the same operation.
 - Related: app.scope.model.052.
 
-### app.scope.model.054 — Cover the Unreal import rules that have no test
+### app.scope.model.054 — Cover the editor import rules that have no test
 
 - Tags: #test #3d
-- Evidence: these rules were checked on DerelictCorridor against captures of Unreal 5.9, and no test holds them:
+- Evidence: these rules were checked on DerelictCorridor against captures of the source editor, and no test holds them:
   translucent materials cast no shadow, barn doors and temperature of a rectangle light, fog and water import,
   mesh paint and its UV set, and the tangents of a material shader.
-- Related gap: a decal fades near the ends of its box in Prism (beyond 0.75 of its depth), which Unreal does not do
+- Related gap: a decal fades near the ends of its box in Prism (beyond 0.75 of its depth), which the source editor does not do
   for a decal that fades where its surface turns away.
 - Next: add one small package fixture by rule to the `unreal*` tests of the model viewer.
 - Done when: breaking any of these rules fails a functional test.

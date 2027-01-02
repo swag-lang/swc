@@ -685,7 +685,7 @@ acting on an entry that proposes a boundary change.
 - Done when: both creation paths reserve the same minimum.
 - Evidence: Core calls `pthread_create` with default attributes.
 
-### std.core.096 — Cover remaining Oodle streams used by Unreal editor assets
+### std.core.096 — Cover remaining Oodle streams used by editor assets
 
 - Tags: #feature #test #conformance #robustness #archive
 - Next: Classify unsupported blocks from locally available editor projects by codec, header,

@@ -60,7 +60,7 @@ lives in [post-processing](std.prism.postprocess.md).
 - Next: Implement a reference altitude profile with explicit world scale, planet radius, ground
   albedo, Rayleigh scattering, aerosol extinction and phase, and ozone absorption. Tabulate
   transmittance and multiple scattering following
-  [Hillaire](https://github.com/sebh/UnrealEngineSkyAtmosphere). Track table dependencies
+  Hillaire (2020). Track table dependencies
   independently of camera motion.
 - Evidence: At noon the Preetham zenith Y before RGB conversion rises from about 0.363 to 1.600
   between Clear and Hazy. The previous direct beam was the same in both profiles.
@@ -153,7 +153,7 @@ lives in [post-processing](std.prism.postprocess.md).
 - Next: Store radiance, transmission and representative depth at reduced resolution. Reproject
   with camera motion and wind advection. Reject invalid history on depth changes, weather edits,
   cuts and shell crossings. Compare depth-aware reconstruction with
-  [HDRP](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Runtime/Lighting/VolumetricClouds/VolumetricClouds.compute).
+  a full-resolution render.
 - Done when: Quarter and half resolution per axis have measured reconstruction cost, temporal
   residuals and edge leakage against full resolution. Test fast pans behind foliage, changes in
   render scale, disocclusion and paused wind. A cut produces the same result as a fresh view at

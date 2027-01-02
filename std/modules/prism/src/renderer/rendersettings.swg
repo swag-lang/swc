@@ -275,7 +275,7 @@ struct TextureSettings
 // ([[Prism.ResolutionSettings]]).
 enum Upscaling
 {
-    Temporal     // Accumulates jittered frames into a history at the target's size, as FSR 2 and TSR do; needs the screen-space passes, and falls back to `Spatial` without them.
+    Temporal     // Accumulates jittered frames into a history at the target's size, as FSR 2 does; needs the screen-space passes, and falls back to `Spatial` without them.
     Spatial      // Reconstructs each frame on its own with an edge-preserving Lanczos filter: no history, so nothing ghosts, but no detail beyond the rendered pixels.
 }
 

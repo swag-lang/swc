@@ -10,7 +10,7 @@ model, asset import, the renderer, and the GPU abstraction under them.
 | [Animation and crowds](std.prism.animation.md) | Clip playback, bulk movement, locomotion, CPU and GPU poses, skinning and morph targets. |
 | [Sky, atmosphere and clouds](std.prism.atmosphere.md) | Solar lighting, atmospheric scattering, aerial perspective and weather. |
 | [Frame graph and game engine integration](std.prism.frame.md) | RenderWorld, entity synchronization, large worlds, host ownership, task scheduling, command recording, graph compilation and cache locality. |
-| [Virtualized geometry](std.prism.geometry.md) | Prism’s Nanite-like geometry path, with GPU culling, clusters, the visibility buffer and hierarchical LOD. |
+| [Virtualized geometry](std.prism.geometry.md) | Prism’s virtualized geometry path, with GPU culling, clusters, the visibility buffer and hierarchical LOD. |
 | [Global illumination](std.prism.gi.md) | Indirect lighting, probes, radiance caches, reflected light, emissive sampling and signal reconstruction. |
 | [Graphics backend and GPU abstraction](std.prism.gpu.md) | Device capabilities, shared queues, resource lifetime, native execution and presentation. |
 | [Scene import and asset cooking](std.prism.import.md) | Format fidelity, dependency tracking, derived data, reimport and game delivery. |
@@ -545,7 +545,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   at 103 queued and two active native material pipelines over repeated polls. The camera had a
   frame, textures and meshes reported no pending cooks, and parts of the scene remained in
   fallback shading.
-- Evidence: an Unreal corridor in Scope Release on an integrated Intel Arc at 2,400x1,400,
+- Evidence: an imported corridor in Scope Release on an integrated Intel Arc at 2,400x1,400,
   Medium quality, textured direct light and no shadows averaged 86.8 ms over 34 images. The
   reported GPU time was 65.9 ms, including 24.6 ms forward and 19.5 plus 3.3 ms G-buffer;
   CPU time was 14.6 ms, including 1.35 ms streaming. CPU and GPU were constrained by the test
@@ -1538,7 +1538,7 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Evidence: in one of ten Swag Scope measures of the still Bistro and its camera path, Prism fell to
   0.8 frames per second for the six seconds of the capture. All passes slowed together: 1,406 ms for
   a frame of about 55, with 286 ms of final gather, 193 of forward and 79 of anti-aliasing. The next
-  measure was back to 58 ms. None of ten captures of Unreal checked in the same session, alternated
+  measure was back to 58 ms. None of ten captures of the reference engine checked in the same session, alternated
   with these, holds a frame above 300 ms after its start.
 - Evidence: memory use was 2.6 GB of a budget of 18.4, no page was missing, and Windows logged no
   reset of the driver. Earlier measures of older builds met the same slowdown.
@@ -1604,7 +1604,7 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Next: when the idle wait happens again, capture its stacks from a symbolized Release batch.
 - Done when: the wait that nothing ends is named and corrected, with a test that shows it.
 
-### std.prism.208 — Hold a very large Unreal level in less memory
+### std.prism.208 — Hold a very large imported level in less memory
 
 - Tags: #optim #memory #rendering #3d
 - Evidence: one minute after opening, a level of about two million instance slots and 0.85 million traced instances
@@ -1623,7 +1623,7 @@ window samples the scene texture directly. Headless callers can request CPU read
     host can map. This can only help a GPU that shares all its memory with the host, and none was measured.
 - Done when: each block above is reduced, or its size is justified by a measure of the frame time.
 
-### std.prism.209 — Explain the device losses and the giant buffer on a very large Unreal level
+### std.prism.209 — Explain the device losses and the giant buffer on a very large imported level
 
 - Tags: #bug #investigate #flaky #gpu #3d
 - Evidence: on 2026-12-30, on Windows with a GeForce RTX 4050 Laptop GPU and driver 32.0.15.5599, Swag Scope lost the
@@ -1669,7 +1669,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   distinct instances at the same transform and two primitives, one percent streamed, measured
   three 20-frame averages of 3.74–3.92 ms before and 0.28–0.33 ms after. With all draws streamed
   the ranges were 3.67–4.69 ms and 3.82–4.15 ms. These are isolated CPU measurements, not full
-  frames; measure mixed and all-streamed Unreal views separately.
+  frames; measure mixed and all-streamed imported views separately.
 - Evidence: `Renderer.streamingAllowsOverlap` rejects early preparation whenever any image or
   mesh streaming entry is active, including fully resident entries. The functional renderer test
   confirms that an active cell disables overlap and that it resumes after the last cell retires.
@@ -1755,7 +1755,7 @@ window samples the scene texture directly. Headless callers can request CPU read
     projected boxes under a pixel along both axes at 632 × 246, and 16,362 possible
     occlusions. The CPU proof rejected none. A primitive with no GPU seed now chooses
     a classic level by screen error. This fallback cannot replace spatial aggregation.
-  - Swag Scope's Unreal report now reads the root WorldPartition export and follows
+  - Swag Scope's import report now reads the root WorldPartition export and follows
     RuntimeHash to its spatial grids. ElectricDreams_Env explicitly sets bEnableStreaming
     false. Its MainGrid has 256 m cells, 768 m loading range and a null HLODLayer.
     No WorldPartitionHLOD actor reference was found in the external actor packages.
@@ -1789,7 +1789,7 @@ window samples the scene texture directly. Headless callers can request CPU read
     run still had 500 of 726 visible meshes missing at 21.9 s. The memory guard stopped
     it at 22.8 s. Retrying stalled cluster cuts as one group reduced only two of the
     sixteen measured attempts over 1,000 triangles. Discarded that experiment.
-  - Local UE 5.9 editor, build 61469031, RTX 4050, same umap opened directly.
+  - Local source editor 5.9, RTX 4050, same umap opened directly.
     World Partition initialized in 75 s. MapCheck reported zero errors and warnings.
     Engine initialization took 251.32 s. The editor logged 20 over-budget asset
     compilation messages. Our external memory watchdog terminated it at 253.3 s with
@@ -1802,11 +1802,11 @@ window samples the scene texture directly. Headless callers can request CPU read
     generating GPU lists and cluster seeds. A fixed run at 40.6 s had 156 M G-buffer
     inputs, 169 ms frame time, 384 of 684 visible meshes missing. A traced placement
     pass alone reached 620 ms. Different coverage still prevents a controlled speedup claim.
-  - UE 5.9 game mode on the same level still waited for static meshes (62/830) at
+  - Game mode of that editor on the same level still waited for static meshes (62/830) at
     107.1 s. The watchdog stopped the trial at 308 MiB free, 10,417 MiB private.
     No playable frame observed. Two handled EDSMixManagerSubsystem PostInitialize
     assertions preceded this. Asset compilation ran over its estimate of free memory.
-  - Respect explicit per-instance ray tracing mode 3 in Unreal project configuration.
+  - Respect explicit per-instance ray tracing mode 3 in the configuration of the source project.
     This project sets 100 m to the nearest box and 2 degrees apparent radius. The
     static view selected 10,577 of 1,717,762 slots for secondary rays independently of
     rasterization. On two fixed-camera runs, 10–41 s, peak observed traced placement
@@ -1857,7 +1857,7 @@ window samples the scene texture directly. Headless callers can request CPU read
     still lacked 44 meshes, with 34 million triangles in the G-buffer. Neither
     opening qualifies as a complete first frame.
   - External single-range decoders can now supply a temporary mesh when the normal
-    cook does not fit. Unreal welds corners inside each material slot and Prism
+    cook does not fit. The source editor welds corners inside each material slot and Prism
     produces a sequence of increasingly coarse cuts delivered in reverse order.
     One provisional level alone reached 321 million G-buffer triangles late in
     the trial. Two levels left a large jump on cliffs. With intermediate cuts
@@ -1867,7 +1867,7 @@ window samples the scene texture directly. Headless callers can request CPU read
     still reads the description arrays, can smear attributes at seams and only
     retries full geometry on reactivation. Replace with adaptive range reads,
     preserve seams and allow live recovery before closing this item.
-  - Propagate loader cancellation through Unreal range reads and mesh decoding.
+  - Propagate loader cancellation through editor package range reads and mesh decoding.
     A fixed-view trace still spent 775 ms stopping the preview mesh loader.
   - The full scene lost both occlusion phases because history used the largest
     cluster bitset stride across all slots. At 1,717,762 slots and 1,122 words
@@ -1896,7 +1896,7 @@ window samples the scene texture directly. Headless callers can request CPU read
     10.4 ms and 13.5 million triangles. Peak private commit was 10.5 GiB.
     Missing geometry and white surfaces still preclude visual acceptance.
   - Adapt the preview grid to available workspace. This reduced missing meshes
-    to eight in a 65 s capture. For Unreal mesh descriptions, retain attribute
+    to eight in a 65 s capture. For editor mesh descriptions, retain attribute
     offsets and read normals, colors and UVs only for selected corners, sorted
     by source index. The subsequent fixed capture still lacked six meshes but
     had all visible textures at 70 s. From 60 s onward median submission time
@@ -2032,7 +2032,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   frame relays retained 46.8 MB of these arrays before and none in the render-only mirrors.
   Across three alternating process pairs, resident and peak RSS at the final snapshot fell by
   31–44 MiB. The individual node transforms were simple translations. This is not a measurement
-  of an Unreal level, and the first copy's transient peak remains. A single-mirror sample
+  of an imported level, and the first copy's transient peak remains. A single-mirror sample
   returned the arrays to the allocator but did not reduce RSS.
 - Evidence: a reading audit of 2026-12-31, not measured. The first upload of a still world now writes its draw
   records in chunks and keeps no mirror; its upload staging, about 280 MB for two million slots, still lives until

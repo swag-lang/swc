@@ -1,7 +1,7 @@
 using Core, Pixel
 
-// "Reset to default" feature of the property grid, modeled on the inspectors of Unity/Godot/
-// Unreal: a field that no longer holds the value declared in its struct is flagged as "modified"
+// "Reset to default" feature of the property grid: a field that no longer holds
+// the value declared in its struct is flagged as "modified"
 // and shows a revert button that restores it (also available as a "Reset to default" context menu
 // action).
 //
@@ -273,10 +273,10 @@ internal impl Properties
     }
 
     // Update one row: refresh its cached modified state and sync its marker.
-    //  - Grid (like the Godot/Unreal inspectors): a revert arrow lives in a column docked to the
+    //  - Grid: a revert arrow lives in a column docked to the
     //    right of the row, reserved on EVERY resettable row so the value editor never resizes when
     //    the arrow toggles. Toggling only swaps the icon in/out, so it needs no relayout.
-    //  - List (like the VSCode settings page): a vertical accent bar along the row's left edge
+    //  - List: a vertical accent bar along the row's left edge
     //    marks the modified field (painted by paintBackItem); the reset stays available through
     //    the context menu. No floating button, whose alignment reads oddly in full-width rows.
     // Never triggers a relayout (the marker has no layout footprint in either mode).

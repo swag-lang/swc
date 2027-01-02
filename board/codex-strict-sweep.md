@@ -1,3 +1,3 @@
-updated: 20270102T132151Z
-doing: Prompt 3 strict: migrate native compiler aggregate and maintain evidence
-files: tests/native/compiler/aggregate_literal_postcopy.swg; backlog/design.safety.md
+updated: 20270102T132225Z
+doing: Prompt 3 strict: assess native compiler scalar inline fixture
+files: tests/native/compiler/inline_charcast.swg; backlog/design.safety.md

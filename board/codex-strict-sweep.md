@@ -1,3 +1,3 @@
-updated: 20270102T125357Z
-doing: Prompt 3 strict: probe native qualified interface using test
-files: tests/native/interfaces/qualified_using.swg
+updated: 20270102T125419Z
+doing: Prompt 3 strict: probe native interface default implementation test
+files: tests/native/interfaces/default_impl.swg

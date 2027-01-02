@@ -1,0 +1,1 @@
+Prompt 3 coordination: local master fast-forward ancestry merged origin/master 08ad218e after fetch (merge commit retained local history). Current checker candidate memory.closure_stored still fails exact expected diagnostic; no commit yet. I own closure.swg + this open fixture while diagnosing; flag conflicts.

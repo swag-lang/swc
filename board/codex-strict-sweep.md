@@ -1,3 +1,3 @@
-updated: 20270102T113043Z
-doing: Prompt 3 strict: vérifier les valeurs par défaut d’agrégats sparsely initialisés
-files: tests/native/types/large_sparse_struct_defaults.swg
+updated: 20270102T113125Z
+doing: Prompt 3 strict: migrer tests de déduction générique par valeur
+files: tests/native/examples/generic_deduction.swg

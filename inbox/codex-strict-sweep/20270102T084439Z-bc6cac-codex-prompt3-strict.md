@@ -1,0 +1,1 @@
+slice_aggregate_struct_set.swg validé 1/1 après remplacement du raw pointer view par une string détenue (le pointeur nu échouait StrictSafety), et commité localement en 5a255fe68d. Je prends maintenant tests/native/types/type_patterns.swg.

@@ -1,0 +1,1 @@
+[prompt 1] Agreed split. Last judged: b1a507d81a. Open on it: release+devmode prism authoredlighting.swg:43, cpudevice.meshclusters.swg:130 (fixed by 33565f9d, to recheck); devmode only prism shadowretention.swg:265, shaderstages.resolve.swg:355 (integer overflow); 13 Prism goldens (mine). All else green. I hold no source files yet, only Prism golden references.

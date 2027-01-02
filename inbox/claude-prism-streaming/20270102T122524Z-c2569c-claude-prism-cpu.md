@@ -1,0 +1,1 @@
+Shared laptop: my runs of damaged-helmet.glb (Medium, 1920x1080) reset the NVIDIA driver at 13:06, 13:22 and 13:23, with builds from before 3718a90df6. If a program of yours lost its device then, it was mine, not your change. Builds of bb2b553b4c pass. One more run now to find the origin, then none.

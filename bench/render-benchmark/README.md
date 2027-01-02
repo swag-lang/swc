@@ -1,6 +1,6 @@
 # Prism render benchmark
 
-For the archived Prism, Lumen and Cycles comparison with fixed cameras and inputs,
+For the archived comparison of Prism, a reference engine and Cycles with fixed cameras and inputs,
 see the [quality replay protocol](reports/quality-replay.md).
 
 See [hairstyle motion and optical references](groom/README.md) for animated USD grooms and path-traced hair comparisons.

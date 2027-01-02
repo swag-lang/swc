@@ -12,7 +12,7 @@ The [reference inventory](quality-reference.csv) pins the input and three output
 for every view. Fixture paths start at the checkout or, for external variants, at
 `scene3d/`. The SHA-256 of the archived `SHA256SUMS` file is
 `68148baa175c30df58946a9e2d4b964b3af2f75b3f68aedc1636911941b512ef`.
-The images, Unreal project, HDR maps and third-party sample collection stay in the companion
+The images, reference engine project, HDR maps and third-party sample collection stay in the companion
 archive. Check the asset licenses before sharing it.
 
 ## What to open
@@ -98,11 +98,11 @@ inputs, benchmark driver and images. The reference renderers are optional for a 
   for pendant filters, `dyecycles.py` and `duocycles.py` for volume absorption.
   The latter two use transparent interfaces at unit IOR and Beer–Lambert coefficients.
   For other experimental boards consult their local settings, including `canopy-linear`.
-- Unreal 5.9 uses the copied `PrismLumen.uproject`, Config, Inputs, `render-lumen.py`
+- The reference engine uses the copied `PrismLumen.uproject`, Config, Inputs, `render-lumen.py`
   and `start-captures.ps1 -SoftwareLumen`. Use a fresh project copy with empty Content
   and Captures directories. Existing captures are skipped. The launcher prints the editor
   PID and log path. Wait for the process to exit and inspect the log and output images.
-  The sofa uses LeatherPng for Unreal. Unreal's importer omits diffuse transmission
+  The sofa uses LeatherPng for the reference engine. Its importer omits diffuse transmission
   on the panels, and its tone curve differs. A black capture is not a GI benchmark by itself.
 - `protocols/Night/walk/src/prismbench.swg` records 401 frames at 480 × 360 without
   resetting probes. Use its own module and build script with the same compiler.

@@ -1040,8 +1040,8 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   [Shader experiment](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#sponza-probe-radiance-cache)
 - Evidence: at 37767f77a6, High, 960x720 and 160 frames, the mean RGB error against Cycles over 44
   rooms of the [quality archive](../bench/render-benchmark/reports/quality-replay.md) is 6.7 codes,
-  against 22.7 for the archived Lumen captures. Only SunBlind, Slit and Blackout score worse than
-  Lumen. The emissive rooms lead the list of errors and of noise.
+  against 22.7 for the archived captures of the reference engine. Only SunBlind, Slit and Blackout score
+  worse than it. The emissive rooms lead the list of errors and of noise.
 - Order: the light that indirect paths still miss (105, 112), then the cost and the noise of emitters
   (107), edits and cache (115, 114), and last the changes that spend the time recovered (120, 121).
   std.prism.gi.042 gives the measures.
@@ -1059,8 +1059,8 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
     for rare bright samples and propagated light, including a light switch and a camera stop.
 - Next: compare master and each candidate on Porch, Atrium, Patio, Vestibule, Gallery, Oculus,
   HallSmall, HallPin and ArcadeGlow. Match camera paths, fixed exposure and PBR Neutral output.
-  Verify glTF emission in raw HDR before comparing with Lumen. Investigate HallPin's missing
-  indirect light in software Lumen before including it in cross-engine aggregates. Measure
+  Verify glTF emission in raw HDR before comparing with the reference engine. Investigate HallPin's missing
+  indirect light in its software mode before including it in cross-engine aggregates. Measure
   error 16 frames after each stop against frame 80, temporal noise, dark patches against
   Cycles and median and P95 GPU time in motion and after stopping.
 - Next: measure the response in `color-bleed`, leakage in `thin-divider`, daylight in `sky-aperture`, and
@@ -1437,13 +1437,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   nearly normal to it. The limit at grazing angles and the default bias stay the same.
   In a matched Scope GPU capture, the share of near-black pixels in the seam goes from
   81% to 5%. The sealed-room and beam-edge controls retain their probe shadows.
-- Evidence: at 1317 × 629, import the unmodified Courtyard GLB into Unreal 5.9 and use
+- Evidence: at 1317 × 629, import the unmodified Courtyard GLB into the reference engine and use
   Scope's overcast sky with fixed exposure in both engines. Compare from eye X = ±5.98,
-  Y = 1.45, Z = -2.5, down -Z at a vertical field of view of 58 degrees. Lumen gives the
+  Y = 1.45, Z = -2.5, down -Z at a vertical field of view of 58 degrees. The reference gives the
   floor a smoother gradient under the columns in both its hardware and software modes.
   Disabling Prism's screen-space occlusion removes part of the ceiling halo. With all
   screen effects off, the floor and the foot of the back wall still show local darkening
-  absent from Lumen's capture with its GI screen traces off. Raising probe bias from
+  absent from the reference capture with its GI screen traces off. Raising probe bias from
   0.30 to 0.45 creates a new dark patch at the near bench and cannot serve as a fix.
   At rest with the cascades drawn separately, the dark streak across the floor beside
   the large pillar follows the fine grid's edge. The two grids estimate different
@@ -2445,9 +2445,9 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: the debug views pass through the anti-aliasing too, and the lines along silhouettes look
   like its history rebuilding the edges. Measure the same turn without it before touching the
   gather for motion.
-- Evidence: Sponza of the PrismLumen protocol runs in the same benchmark: error 5.66 against Cycles
-  (Lumen 18.0), deviation 0.06 and p99 0.5. Its right curtain is the one large difference:
-  green 18 codes against 1.1 in Cycles and 0.3 in Lumen. Without the light scattered from behind
+- Evidence: Sponza of the archived protocol runs in the same benchmark: error 5.66 against Cycles
+  (reference engine 18.0), deviation 0.06 and p99 0.5. Its right curtain is the one large difference:
+  green 18 codes against 1.1 in Cycles and 0.3 in the reference engine. Without the light scattered from behind
   the sheet it falls to 6.6. The west lamp hangs behind this curtain. The reference may ignore
   diffuse transmission: check how Blender imported the fabrics before changing Prism.
 - Evidence: the lit shades of ShadeWarm and ShadeCool were the most unstable surfaces of the
@@ -2518,36 +2518,36 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Tags: #optim #design #gpu #rendering #3d
 - Evidence: a study of published systems (December 2026) gives these costs for diffuse indirect light.
   No source gives a time on an Intel Arc. The Xbox Series S is the nearest machine.
-  - id Tech 8: 2.11 ms on Series S at 900p.
-  - Frostbite surfels: 2.5 ms on Series X at 1440p.
-  - Assassin's Creed Shadows: 5.22 ms on Series S at 900p.
-  - Lumen: 4 ms at High and 8 ms at Epic on consoles at 1080p, with reflections and fog.
+  - A world cache shaded apart from the rays: 2.11 ms on Series S at 900p.
+  - Surfels: 2.5 ms on Series X at 1440p.
+  - Probes with a far field: 5.22 ms on Series S at 900p.
+  - Screen probes with a surface cache: 4 ms at their high level and 8 ms at their highest on
+    consoles at 1080p, with reflections and fog.
 - Evidence: the systems under 3 ms share three rules. They do not shade inside the gather ray, they
   bound the length of the rays, and they trace about a quarter of a ray per pixel or less. Prism
   follows the third rule only.
 - Order, by expected gain against cost, with the entry that holds each item:
-  1. One lasting world cache of light, shaded apart from the rays within a budget (id Tech 8, SHaRC,
-     GI-1.0, the World Cache of Lumen): std.prism.gi.029.
+  1. One lasting world cache of light, shaded apart from the rays within a budget:
+     std.prism.gi.029.
   2. Cheaper rays on Xe: opaque first, no shared memory around ray queries: std.prism.gi.025, 125.
   3. A fixed ray budget, spent where the history is short or the light changes: std.prism.gi.033, 119, 120.
   4. A directional result read with the normal of the pixel, and short contacts: std.prism.gi.036.
   5. Noise made for the filter that follows it (FAST): no entry yet, test it in `sampleNoise`.
-  6. A directional far field that ends the gather rays after a few meters. Lumen leaks light into sealed
-     rooms with it, so check `sky-sealed` first.
+  6. A directional far field that ends the gather rays after a few meters. It can leak light into
+     sealed rooms, so check `sky-sealed` first.
   7. Reservoirs of light samples per cache cell, after item 1: std.prism.gi.004.
   8. One probe cascade per frame: std.prism.gi.031, 118.
 - Evidence: not retained: ReSTIR GI per pixel with a full denoiser, surfels, radiance cascades and
   distance field tracing. Each costs more than the budget of a small GPU or needs over 200 MB.
-- Evidence: the presentations of Lumen (2021 and 2022), Assassin's Creed Shadows and the next
-  Call of Duty were read through extracts only. Read them before copying a constant.
-- Sources: [id Tech 8](https://www.advances.realtimerendering.com/s2025/content/SOUSA_SIGGRAPH_2025_Final.pdf),
-  [Frostbite](https://advances.realtimerendering.com/s2024/content/EA-GIBS2/Apers_Advances-s2024_Shipping-Dynamic-GI.pdf),
+- Evidence: several of these presentations were read through extracts only. Measure a constant before
+  using it.
+- Sources: [World cache](https://www.advances.realtimerendering.com/s2025/content/SOUSA_SIGGRAPH_2025_Final.pdf),
+  [Surfels](https://advances.realtimerendering.com/s2024/content/EA-GIBS2/Apers_Advances-s2024_Shipping-Dynamic-GI.pdf),
   [GI-1.0](https://ar5iv.labs.arxiv.org/html/2310.19855),
   [SHaRC](https://github.com/NVIDIA-RTX/SHARC/blob/main/docs/Integration.md),
   [kajiya](https://github.com/EmbarkStudios/kajiya/blob/main/docs/gi-overview.md),
   [FAST](https://media.contentapi.ea.com/content/dam/ea/seed/presentations/seed-id3-2024-spatio-temporal-sampling-paper.pdf),
-  [Intel ray tracing guide](https://www.intel.com/content/www/us/en/developer/articles/guide/real-time-ray-tracing-in-games.html),
-  [Lumen costs](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine).
+  [Intel ray tracing guide](https://www.intel.com/content/www/us/en/developer/articles/guide/real-time-ray-tracing-in-games.html).
 - Done when: the diffuse indirect light takes at most 4 ms at 960x720 on the Arc, and each item above is
   in Prism or rejected with its measure.
 - Related: std.prism.gi.004
@@ -3026,21 +3026,21 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the bright share at 1640x964 is back near 4 % with the settled image as stable as now.
 - Related: std.prism.gi.042
 
-### std.prism.gi.151 — Bring the cost of indirect light at High to that of Lumen at High
+### std.prism.gi.151 — Bring the cost of indirect light at High to that of the reference engine
 
 - Tags: #optim #gpu #rendering #3d
 - Evidence: Bistro, 1328x747, Arc of the Core Ultra 9 185H, seconds 9 to 15 of the `Parcours` camera,
   same sun and sky, bloom, automatic exposure, fog and contact shadows off in both engines, three
-  alternated runs. Prism High presents a frame every 56 to 70 ms; Unreal 5.9 at `sg.* 2` every 29 to
-  35 ms with software Lumen and 34 ms with hardware Lumen. Unreal at `sg.* 3` takes 48 and 58 ms.
+  alternated runs. Prism High presents a frame every 56 to 70 ms; the reference engine
+  at its high level every 29 to 35 ms in software and 34 ms in hardware, and at its highest 48 and 58 ms.
 - Evidence: median GPU times in milliseconds. Prism gathers in 18.4 to 21.8 and updates its probes in
-  6.8 to 10.2; Lumen gathers in 4.6 to 5.6, its radiance cache included, and lights its surface cache
+  6.8 to 10.2; the reference gathers in 4.6 to 5.6, its radiance cache included, and lights its surface cache
   in 1.0 to 1.2. Reflections are close: 8.5 to 9.1 against 6.8 to 8.9. The forward pass takes 9.0 to
-  10.5; the base pass, the deferred lighting and the shadow projection of Unreal take about 5.
-- Evidence: the reflections of Prism High follow the High level of Unreal, half resolution and three
-  samples, but its gather follows Epic. Prism places four probes per tile of 16 pixels, about 16,100,
-  with 16 to 24 rays each: 260,000 to 390,000 rays. Lumen High places one probe per tile of 32 pixels,
-  about 1,000 and its adaptive ones, with 64 rays each: 65,000 rays and more. Epic places one per
+  10.5; the base pass, the deferred lighting and the shadow projection of the reference take about 5.
+- Evidence: the reflections of Prism High have the cost of the high level of the reference, half resolution and three
+  samples, but its gather has that of the highest. Prism places four probes per tile of 16 pixels, about 16,100,
+  with 16 to 24 rays each: 260,000 to 390,000 rays. The high level of the reference places one probe per tile of 32 pixels,
+  about 1,000 and its adaptive ones, with 64 rays each: 65,000 rays and more. Its highest places one per
   tile of 16 pixels.
 - Evidence: a probe that moves on screen now traces one packet of 8 rays instead of 2 or 3, two where
   a surface just appeared, and the filter shares the rays of its eight neighbors. Prism bench, 1280x720,
@@ -3054,8 +3054,8 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   camera the full one, although the grid keeps most of its probes. They now spend a quarter while it moves.
   On `Parcours`, the median probe trace goes from 4.0 to 1.9 ms with an equal image in motion, and in Sponza
   from 3.1 to 2.7. The slowest frames keep their 6 ms: those that change the spacing of a cascade.
-- Next: at High, trace fewer probes a frame and let the filter and the history share them, as the
-  stochastic interpolation of Lumen does. Compare against Cycles after 700 frames, and in motion on
+- Next: at High, trace fewer probes a frame and let the filter and the history share them.
+  Compare against Cycles after 700 frames, and in motion on
   the same six seconds. Then end the rays of the gather in the world probes past a short distance.
 - Done when: the gather and the probes of High take half as long on these six seconds, with an equal
   error against Cycles and no more noise in motion.
@@ -3221,7 +3221,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Tags: #feature #rendering #3d #import
 - Evidence: Treatment Station binds ten directional atlases to 1,068 placements, including
   12 recovered single-chart placements and 889 recovered multi-chart placements. Overview
-  increases from 31 to 69 placements with lightmaps. The UE4.26 replay matches the reference
+  increases from 31 to 69 placements with lightmaps. The 4.26 replay matches the reference
   on 107,052 triangle corners after render-vertex UV conversion. The importer also checks
   the UV density stored in the mesh package before binding a regenerated multi-chart set.
 - Next: verify the 139 remaining placements whose aggregate density includes generated LODs
@@ -3639,7 +3639,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   answer those queries. Earlier GI work flagged the memory cost of field tracing.
 - Next: Cook a reusable local field for one static mesh. Test thin and open surfaces,
   instancing and nonuniform scales. Compare sky visibility under an overhang with GTAO
-  and traced AO. Compare the material mask separately against Unreal at 23 m.
+  and traced AO. Compare the material mask separately against the reference engine at 23 m.
   Only if justified, evaluate sparse camera-centered levels shared by both consumers.
   Update dirty regions near the camera first, slicing work by measured frame time and
   available memory. Track coverage and report missing material inputs during streaming.
@@ -3667,7 +3667,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.179 — Light the corners of a wall that a single probe sees
 
 - Tags: #bug #rendering #3d
-- Evidence: Megascans corridor of `filesamples`, Medium, global illumination on, camera `GreenHallway_Shot_01`.
+- Evidence: scanned corridor of `filesamples`, Medium, global illumination on, camera `GreenHallway_Shot_01`.
   The end wall stood past the middle grid and took its light from probes four meters apart, in a circle with black
   corners. The middle grid now widens to two meters and holds the wall. The circle fades, but the two upper
   corners stay dark in `Confidence`. The adaptive gather of High hides them.
@@ -3692,7 +3692,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.181 — Bring every session to the same indirect light beside small sunlit patches
 
 - Tags: #bug #rendering #3d
-- Evidence: Megascans corridor of `filesamples`, yellow cameras `YellowHallway_Shot_03` and `Yellow_05`, still view at
+- Evidence: scanned corridor of `filesamples`, yellow cameras `YellowHallway_Shot_03` and `Yellow_05`, still view at
   640 x 360. Soft patches of light and shadow stay on the walls and the floor, and change place from one session of the
   same program to the next: 5 codes of mean difference in High, 9 to 11 in Medium. The mean luminance of a view also
   moved from 81 to 89. Score this gap between sessions beside the noise of a still view: a frozen patch scores well there.

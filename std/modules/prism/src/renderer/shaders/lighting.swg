@@ -137,8 +137,7 @@ impl LitSurface
     // Finds what the disk of a directional light brings. Returns whether it reaches the surface.
     //
     // The diffuse light is the form factor of the disk, cut by the horizon. The lobe mirrors the point of the disk nearest to its
-    // direction, as wide as a roughness grown by half the angular radius would make it, which keeps its energy (Karis, "Real Shading in
-    // Unreal Engine 4", 2013).
+    // direction, as wide as a roughness grown by half the angular radius would make it, which keeps its energy (Karis, 2013).
     mtd const sunIncidence(light: *const LightRecord, result: *Incidence)->bool
     {
         let toward = -light.direction

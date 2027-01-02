@@ -428,10 +428,8 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
      from prior frames, with age to prevent starvation. Rectangle invalidations and soft
      whole-light redraws already leave the old depths available until replacement. Hard resets
      and depth range changes require coarse fallback coverage.
-- Epic documents two Nanite shadow depth passes, one for directional lights and another for
-  local lights. The non-Nanite path batches by visible light. The next steps are proposals for
-  Prism that aim to amortize page work in the same way.
-  [Unreal Engine Virtual Shadow Maps](https://dev.epicgames.com/documentation/unreal-engine/virtual-shadow-maps-in-unreal-engine?application_version=5.9#shadow-depths)
+- The next steps are proposals for Prism that aim to amortize page work over few shadow depth
+  passes, one for directional lights and another for local lights.
   5. Draw the pages of every level and every light in one pass, not one pass a level. Item 1 still
      costs one command a bucket and a level: 9000 commands at 0.5 us is 4.5 ms, more than the
      goal below. The slot's record already carries the transform of its page, whatever its level.
@@ -453,7 +451,7 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
      (`virtualcopy.glsl`). The mesh stage maps each emitted triangle through the page table into
      the physical tile of each page it reaches. Four clip distances keep it inside the tile, as
      item 1 already needs. Small triangles spread over many pages may go through a compute
-     rasterizer writing depths with 32-bit atomic minimums, as Nanite does for small triangles;
+     rasterizer writing depths with 32-bit atomic minimums;
      measure that before taking it.
   9. Cull casters against the depth already in the page. Keep a min/max pyramid of each physical
      page, built from its static depth after it is drawn. A moving caster entirely behind the
@@ -827,11 +825,11 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 ### std.prism.shadows.026 — Trace the shadows of sized local lights toward their whole surface
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: Unreal 5.9 lights DerelictCorridor with MegaLights, which traces a few rays per pixel toward points of
+- Evidence: The reference engine lights DerelictCorridor with a few rays per pixel toward points of
   each rectangle. Prism filters one depth map drawn from the center of the light. A caster near a wide window
   (3.5 m by 1.3 m) then hides all of it or none of it, and the filter extends the plane of a narrow bevel far past
   its edge: the camera `GreenHallway_Shot_02` shows white dots above the doors and, on some frames, a white line on
-  the edge of a wall, which Unreal does not have.
+  the edge of a wall, which the reference does not have.
 - Next: choose a few lights per pixel from what they bring, trace one ray toward a random point of each, and reuse
   the result between frames and neighbors, with the shadow maps as the fallback without ray tracing. Honor the
   components that the project keeps out of the traced scene, as the import already does for the maps.

@@ -499,7 +499,7 @@ impl Elements
 
 // Returns the part of a rectangle of half extents `extent` that a point sees between the barn doors of the light: its least corner, then
 // its greatest one. `receiver` is the point along the axes of the width and of the height, then in front of the rectangle. `doors` holds
-// the cosine of their angle and their length. This is the visible rectangle of Unreal.
+// the cosine of their angle and their length.
 func barnDoorOpening(receiver: F32x3, extent, doors: F32x2)->F32x4
 {
     let depth  = Swag.min(Swag.max(receiver.z, 0), doors.x * doors.y)

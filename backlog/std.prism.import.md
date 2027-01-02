@@ -18,9 +18,9 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Evidence: The USD, FBX, glTF, OBJ, COLLADA, STL, PLY, 3DS and GoZ importers list unreadable files and dropped
   features, often without the object that uses them. Still silent: OBJ textures on faces without
   texture coordinates and FBX deformers of line geometry.
-- Evidence: Scope exposes a structured Unreal report. Unhandled visible classes, some failed
+- Evidence: Scope exposes a structured import report. Unhandled visible classes, some failed
   component reads and an empty scene still need attributed reasons.
-  [Unreal reporting work](app.scope.model.md#appscopemodel017--report-visible-omissions-and-their-causes-in-unreal-previews)
+  [Import reporting work](app.scope.model.md#appscopemodel017--report-visible-omissions-and-their-causes-in-editor-package-previews)
 - Related: app.scope.model.003, app.scope.model.017, std.prism.193, std.prism.194
 
 ### std.prism.import.002 — Calibrate the workspace estimates for streamed image decode
@@ -465,18 +465,18 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   Select per-target defaults only at equal quality.
 - Related: std.prism.import.029, std.prism.geometry.117, std.prism.streaming.018
 
-### std.prism.import.044 — Open Unreal editor scenes through Prism
+### std.prism.import.044 — Open editor scenes through Prism
 
 - Tags: #feature #conformance #api #3d
 - Next: Extract the editor reader and its report from Scope into a Prism-owned importer with
   explicit mount, cancellation, progress and resource ownership options. Exercise .umap, .uproject
   and supported .uasset entries from a headless client.
 - Done when: Scene loading, a headless cook and Scope share one implementation and diagnostics. A
-  client without Gui, Scope, Unreal or a native Oodle library can open the supported Kraken corpus.
+  client without Gui, Scope, the source editor or a native Oodle library can open the supported Kraken corpus.
   Closing, replacing or cancelling a scene releases its files after the last reader.
 - Related: app.scope.model.015, app.scope.model.017, app.scope.model.038, std.prism.validation.017.
 
-### std.prism.import.045 — Publish Unreal cells progressively to the active world
+### std.prism.import.045 — Publish editor cells progressively to the active world
 
 - Tags: #feature #memory #concurrency #startup #3d #streaming
 - Next: Index actor descriptors, bounds, layer state, references and proxies before decoding mesh
@@ -487,7 +487,7 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   stale jobs cannot publish after a map change.
 - Related: app.scope.model.022, app.scope.model.035, std.prism.import.037.
 
-### std.prism.import.046 — Bound peak staging cost for dense Unreal sources
+### std.prism.import.046 — Bound peak staging cost for dense editor sources
 
 - Tags: #optim #robustness #memory #3d #streaming
 - Next: Measure the largest single mesh and texture across mapped package, decompression,
@@ -499,7 +499,7 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   crash recovery and reopening leave no orphaned files or broken references.
 - Related: std.prism.import.002, std.prism.import.003, app.scope.model.035.
 
-### std.prism.import.047 — Reuse Unreal source cooks across opens and edits
+### std.prism.import.047 — Reuse editor source cooks across opens and edits
 
 - Tags: #feature #robustness #build #3d #streaming
 - Next: Key geometry, textures and material products by source identity, content, dependent
@@ -507,10 +507,10 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   project, changing one shared material parent and replacing a bulk sidecar.
 - Done when: Warm opens skip unchanged source decodes despite random temporary names. Only affected
   consumers change. A cancelled rebuild or corrupt cache cannot replace the last complete revision.
-  A packaged Prism world plays without its original Unreal installation.
+  A packaged Prism world plays without its original editor installation.
 - Related: std.prism.import.039, std.prism.import.041, std.prism.import.042.
 
-### std.prism.import.048 — Validate untrusted Unreal dependency graphs before allocation
+### std.prism.import.048 — Validate untrusted package dependency graphs before allocation
 
 - Tags: #test #security #robustness #archive #3d
 - Next: Mutate package tables, compressed lengths, source dimensions, section counts, external
@@ -547,7 +547,7 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 ### std.prism.import.078 — Leave the geometry of USD, FBX and Blender files in place
 
 - Tags: #optim #memory #startup #3d #streaming
-- Evidence: glTF buffers and Unreal packages give Prism file ranges that it decodes on demand. The
+- Evidence: glTF buffers and editor packages give Prism file ranges that it decodes on demand. The
   other importers build every vertex array before the scene opens. A USD crate decodes each array
   value of a layer when the layer is read, whether or not a mesh uses it, and outside GLB
   `Scene.load` reads the whole main file first. The text formats OBJ, PLY and STL need one scan

@@ -748,7 +748,7 @@ impl LightRecord
     //
     // A panel lights as a disk of its area seen from the front, whose solid angle has a limit even in its own cell. Another light has a least
     // distance. A cell of size `footprint` cannot resolve a light within it, whose center would flash where a cell happens to fall on it:
-    // the size of the cell spreads the peak, as the bias of Unreal's volumetric fog does.
+    // the size of the cell spreads the peak.
     mtd const fogIlluminance(toward: F32x3, distance, footprint: f32)->F32x3
     {
         var window = .window(distance)

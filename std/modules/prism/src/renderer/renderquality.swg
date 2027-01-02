@@ -363,7 +363,7 @@ private impl RenderSettings
         }
     }
 
-    // The advanced levels match Unreal 5.9's High and Epic opaque reflection budgets. Low keeps the budget of Medium for the
+    // The advanced levels raise the budget of opaque reflections. Low keeps the budget of Medium for the
     // viewer's diagnostic views.
     mtd setReflectionQuality(quality: RenderQuality)
     {

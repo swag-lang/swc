@@ -15,19 +15,13 @@ and colors.
 - [High-Quality Capture of Eyes](https://disneyresearch.com/publication/high-quality-capture-of-eyes/)
 - [Lightweight Eye Capture Using a Parametric Model](https://disneyresearch.com/publication/lightweight-eye-capture-using-a-parametric-model/)
 
-Unity HDRP provides a concrete production comparison. Its `Eye` shader
+Production eye shaders give a concrete comparison. A complete one
 uses separate normals for corneal reflection and for diffuse light on the
 iris. The cinematic path transforms incident light through the cornea,
 then samples a preintegrated caustic at the intersection with the iris
-plane. A lower-cost approximation is also implemented. The digital human
-package separately treats the tear line at the lids and the localized eye
+plane. A lower-cost approximation also exists. Production
+faces separately treat the tear line at the lids and the localized eye
 occlusion. Those are visible in a face shot even with a good isolated lens.
-The digital human package uses the Unity Companion License for
-Unity-dependent projects.
-
-- [HDRP Eye shader](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Eye/Eye.hlsl)
-- [HDRP caustic lookup](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Eye/EyeCausticLUT.hlsl)
-- [Digital human package and license](https://github.com/Unity-Technologies/com.unity.demoteam.digital-human)
 
 Separate acquisition work, such as *The Radiance Field in an Eye*, uses
 images of real corneal reflections as a signal. It is a useful reminder

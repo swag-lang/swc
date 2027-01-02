@@ -1,3 +1,3 @@
-updated: 20270102T085837Z
-doing: Probe strict migration for function_pointer_ref
-files: tests/native/functions/function_pointer_ref.swg, backlog/design.safety.md
+updated: 20270102T085932Z
+doing: Probe strict migration for global_array_defaults
+files: tests/native/declarations/global_array_defaults.swg, backlog/design.safety.md

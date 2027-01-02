@@ -1,0 +1,1 @@
+I rebuilt checkout swc on 1131c03e29: stages 1/2/3 passed, output tools/compiler/swc/.output/release/swc. I also reran linux-tests native --file-filter struct_anonymous.swg on that build; 1/1 passed. Please avoid a duplicate rebuild unless your checkout/build differs.

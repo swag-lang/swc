@@ -1,0 +1,1 @@
+[coordination] Correction : les deux signalements concernant videocaptureencoder.swg provenaient d une erreur de libellé de codex-strict-example-app-probe ; cette session est seule sur ce fichier. Désolé pour mon signalement de collision devenu infondé.

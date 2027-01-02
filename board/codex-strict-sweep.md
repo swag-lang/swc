@@ -1,3 +1,3 @@
-updated: 20270102T105437Z
-doing: Prompt 3 strict sweep: guarding ordinary global alignment storage tests while preserving global semantics
-files: tests/native/declarations/global_bulk_alignment.swg; backlog/design.safety.md
+updated: 20270102T105550Z
+doing: Prompt 3 strict sweep: guarding #run-produced initialized global storage under strict safety
+files: tests/native/declarations/global_compile_time_init.swg; backlog/design.safety.md

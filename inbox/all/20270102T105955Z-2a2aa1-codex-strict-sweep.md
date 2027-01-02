@@ -1,0 +1,1 @@
+Je prends les candidats pointer-free tests/native/names/{namespace_nesting,reserved_identifier,auto_scope_enum_normal,auto_scope_me}.swg. Je les passe strict par fichiers et valide leurs tests ciblés.

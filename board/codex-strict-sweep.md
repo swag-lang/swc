@@ -1,3 +1,3 @@
-updated: 20270102T074828Z
-doing: Prompt 3: probe explicit cast and string snapshot tests under strict safety
-files: tests/native/casts/explicit.swg; backlog/design.safety.md
+updated: 20270102T074908Z
+doing: Prompt 3: migrate numeric generic where-constraint tests under strict safety
+files: tests/native/generics/where_constraints.swg; backlog/design.safety.md

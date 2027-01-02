@@ -40,27 +40,48 @@ class AvailableToolsTests(unittest.TestCase):
 
 
 class MeasureTests(unittest.TestCase):
-    @patch.object(run.time, 'perf_counter', side_effect=range(8))
+    @patch.object(run.time, 'perf_counter', side_effect=range(12))
     @patch.object(run.subprocess, 'run')
     def test_trace_keeps_each_sample_in_execution_order(self, invoke, _clock):
         invoke.return_value = subprocess.CompletedProcess([], 0, '42\n', '')
         events = []
         trace = SimpleNamespace(record=lambda **event: events.append(event) or event)
         timings, _ = run.measure({'swag': 'a', 'gcc-O2': 'b'}, 2, None, trace, 'case')
-        self.assertEqual([(e['tag'], e['run']) for e in events],
-                         [('swag', 0), ('gcc-O2', 0), ('gcc-O2', 1), ('swag', 1)])
+        self.assertEqual([(e['kind'], e['tag'], e['run']) for e in events],
+                         [('warmup', 'swag', -1), ('warmup', 'gcc-O2', -1),
+                          ('execution', 'swag', 0), ('execution', 'gcc-O2', 0),
+                          ('execution', 'gcc-O2', 1), ('execution', 'swag', 1)])
         self.assertTrue(all(e['kernel'] == 'case' and e['elapsed_seconds'] == 1 for e in events))
         self.assertEqual(timings, {'swag': 1000, 'gcc-O2': 1000})
 
+    @patch.object(run.time, 'perf_counter', side_effect=[0, 0.1, 0.1, 2.1])
+    @patch.object(run.subprocess, 'run')
+    def test_warmup_does_not_count_toward_minimum(self, invoke, _clock):
+        invoke.return_value = subprocess.CompletedProcess([], 0, '42\n', '')
+        timings, _ = run.measure({'swag': 'a'}, 1, None)
+        self.assertAlmostEqual(timings['swag'], 2000)
+
     @patch.object(run.subprocess, 'run')
     def test_trace_keeps_failed_execution(self, invoke):
-        invoke.return_value = subprocess.CompletedProcess([], 2, '', 'failed')
+        invoke.side_effect = [subprocess.CompletedProcess([], 0, '42\n', ''),
+                              subprocess.CompletedProcess([], 2, '', 'failed')]
         events = []
         trace = SimpleNamespace(record=lambda **event: events.append(event) or event)
         with self.assertRaises(RuntimeError):
             run.measure({'swag': 'a'}, 1, None, trace, 'case')
-        self.assertEqual(events[0]['returncode'], 2)
-        self.assertEqual(events[0]['stderr'], 'failed')
+        self.assertEqual(events[0]['kind'], 'warmup')
+        self.assertEqual(events[1]['kind'], 'execution')
+        self.assertEqual(events[1]['returncode'], 2)
+        self.assertEqual(events[1]['stderr'], 'failed')
+
+    @patch.object(run.subprocess, 'run')
+    def test_trace_keeps_and_rejects_failed_warmup(self, invoke):
+        invoke.return_value = subprocess.CompletedProcess([], 1, '', 'warmup failed')
+        events = []
+        trace = SimpleNamespace(record=lambda **event: events.append(event) or event)
+        with self.assertRaises(RuntimeError):
+            run.measure({'swag': 'a'}, 1, None, trace, 'case')
+        self.assertEqual((events[0]['kind'], events[0]['stderr']), ('warmup', 'warmup failed'))
 
     @patch.object(run.subprocess, 'run')
     def test_rejects_failed_run(self, invoke):
@@ -85,6 +106,8 @@ class MeasureTests(unittest.TestCase):
     @patch.object(run.subprocess, 'run')
     def test_accepts_matching_output(self, invoke):
         invoke.side_effect = [subprocess.CompletedProcess(['a'], 0, '42\n', ''),
+                              subprocess.CompletedProcess(['b'], 0, '42\n', ''),
+                              subprocess.CompletedProcess(['a'], 0, '42\n', ''),
                               subprocess.CompletedProcess(['b'], 0, '42\n', '')]
         timings, outputs = run.measure({'swag': 'a', 'gcc-O2': 'b'}, 1, None)
         self.assertEqual(set(timings), {'swag', 'gcc-O2'})

@@ -158,3 +158,9 @@ standard library was already built. Times are the best of three.
 The full command was `python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5` in the
 container described above. The raw runner output and the hash of the compiler were retained for
 this campaign. This measurement predates later changes to master.
+
+## Individual program updates
+
+Each row is a separate, complete comparison for that program, with its own revision, host and tools. It does not replace the historical complete run or its aggregates. Times are the best of the recorded runs after an excluded warmup; close ratios need repeated measurements. Full configuration, hashes, outputs and all warmup and timing samples are kept in the measurement database. Do not compare rows across runs. [Measurement database](updates.json).
+
+No individual updates have been imported yet.

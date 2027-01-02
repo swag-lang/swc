@@ -87,18 +87,21 @@ def measure(exes, runs, cpu, trace=None, kernel=None):
     expected = None
     prefix = ['taskset', '-c', str(cpu)] if cpu is not None and shutil.which('taskset') else []
     order = list(exes)
-    for run in range(runs):
-        for tag in order if run % 2 == 0 else order[::-1]:
+    # Warm every executable on the same core first. Its output and failures are checked and
+    # recorded too, but its time does not enter the reported minimum.
+    for run in range(-1, runs):
+        warmup = run < 0
+        for tag in order if warmup or run % 2 == 0 else order[::-1]:
             start = time.perf_counter()
             try:
                 process = subprocess.run(prefix + [str(exes[tag])], capture_output=True, text=True)
             except OSError as error:
                 if trace:
-                    trace.record(kind='execution', kernel=kernel, tag=tag, run=run,
+                    trace.record(kind='warmup' if warmup else 'execution', kernel=kernel, tag=tag, run=run,
                                  elapsed_seconds=time.perf_counter() - start, error=str(error))
                 raise
             elapsed = (time.perf_counter() - start) * 1000
-            event = trace.record(kind='execution', kernel=kernel, tag=tag, run=run,
+            event = trace.record(kind='warmup' if warmup else 'execution', kernel=kernel, tag=tag, run=run,
                                  elapsed_seconds=elapsed / 1000, returncode=process.returncode,
                                  stdout=process.stdout, stderr=process.stderr) if trace else None
             if process.returncode:
@@ -112,8 +115,9 @@ def measure(exes, runs, cpu, trace=None, kernel=None):
                 if event is not None:
                     event['error'] = 'output differs from the first run'
                 raise RuntimeError(f'{tag}: output {output} differs from {expected}')
-            best[tag] = min(best.get(tag, elapsed), elapsed)
-            outputs[tag] = process.stdout.strip().splitlines()[-1] if process.stdout.strip() else ''
+            if not warmup:
+                best[tag] = min(best.get(tag, elapsed), elapsed)
+                outputs[tag] = process.stdout.strip().splitlines()[-1] if process.stdout.strip() else ''
     return best, outputs
 
 
@@ -145,6 +149,11 @@ def main():
             trace.data['compile_functions'] = compile_time.FUNCTIONS
             trace.data['compile_runs'] = compile_time.RUNS
             trace.data['swag_path'] = env.get('SWAG_PATH')
+            trace.data['build_options'] = {
+                'swag': ['-bc', 'release'], 'safe': ['-bc', 'safe'],
+                **{tag: prefix[1:] + (['-lm'] if language == 'c' else [])
+                   for tag, (language, prefix) in TOOLS.items()},
+            }
         except (OSError, ValueError) as error:
             parser.error(str(error))
     error = None

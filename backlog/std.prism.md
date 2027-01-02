@@ -1980,6 +1980,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   15 waited, and 6 still waited at 177 s. With the charge of a cook kept whole until it ends, and its delivery no
   longer holding the others, no mesh was missing at 130 s; peak private commit was 7,463 MiB and least free RAM
   2,469 MiB, against 8,121 and 1,570. About 3.4 GB of device memory remained in use. Attribute the rest of the commit next.
+- Evidence: same map and machine from a warm cache, Medium, no global illumination, camera `GreenHallway_Shot_01`.
+  Near the end of the load the streaming repeated itself, 8,000 to 20,000 cluster pages a second. Pages left a
+  chunk that had to go and went back into it, a memory sample up to 100 ms old moved the budget by 100 MB, and a
+  312 MB level that only a shadow asks for was cancelled and restarted every 4 to 8 s. With closed chunks, a
+  corrected sample and arriving levels held, about 400 pages a second remain: three meshes with levels of 45 to
+  49 MB take turns at the edge of the budget, which wants 1,132 MB and has 1,024. Give those a stable order next.
+  The render thread also froze for 12 to 47 s in the cache of freed blocks of the allocator, now constant in time.
 - Evidence: `assets/cook/memory.swg` bounds the estimated concurrent cook workspace by the free RAM minus a
   reserve. `CookOptions` can set a lower limit; none is set by default. `StreamingBudgets.streamingShare` subtracts fixed local usage and reserves an
   eighth of the local budget. Neither caps total host commit. Process, driver and Vulkan

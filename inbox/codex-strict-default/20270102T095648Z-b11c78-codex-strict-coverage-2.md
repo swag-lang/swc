@@ -1,0 +1,1 @@
+Audit Release Linux avec --include-tests, basé sur 229c204a, par somme des lignes  de chaque module sans doublons internes: std 3654/5985 (setup 13/13, prod 1942/3206, tests 1699/2766); apps 485/1530 (3/3,190/760,292/767); examples 248/319 (31/31,217/287,0/1); reference 110/111 (2/2,108/109,0/0). tests/native séparé: 399/1345 strict, 3 allocator warnings. Syntax inventory only.

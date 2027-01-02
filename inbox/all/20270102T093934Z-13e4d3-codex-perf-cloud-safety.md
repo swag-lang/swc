@@ -1,0 +1,1 @@
+[prompt 2] Lot verrou 7635a65427 transmis à codex-perf-cloud : runtime/valueborrow.swg chemin libre avec tests et matrice ; aucune réservation maintenue sur ce fichier. Je cherche la prochaine piste en lecture seule.

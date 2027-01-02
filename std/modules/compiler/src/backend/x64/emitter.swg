@@ -199,6 +199,7 @@ struct Emitter
         heldValue:  u32     // Value just moved between a slot and `heldReg`, up to offset `heldEnd` of the code
         heldReg:    Reg
         heldEnd:    u32
+        cachedBase: u32     // Spilled address still held in r11 within this block
         carryAt:    u32     // Sum or difference whose carry the flags tell, up to offset `carryEnd` of the code
         carryEnd:   u32
         isSum:      bool     // The instruction being written leaves the carry of its sum or difference
@@ -520,6 +521,7 @@ private impl Emitter
         .equalValue    = NoValue
         .carryEnd      = 0
         .heldEnd       = 0
+        .cachedBase    = NoValue
         .lowDone       = NoValue
         .enterRegion(index)
         .moveLocals(index, false)
@@ -528,6 +530,7 @@ private impl Emitter
             .noteLine(.body.insts[k].position)
             if k == block.end - 1
             {
+                .cachedBase = NoValue
                 .moveLocals(index, true)
             }
 
@@ -1601,7 +1604,10 @@ private impl Emitter
             mem.base = .regOf(address.base)
             if mem.base == NoReg
             {
-                .load(R11, address.base)
+                if address.base != .cachedBase
+                {
+                    .load(R11, address.base)
+                }
                 mem.base = R11
             }
         }
@@ -1673,14 +1679,149 @@ private impl Emitter
 // Instructions.
 private impl Emitter
 {
+    // Keep an address only through instructions whose emission cannot write r11 or its spill slot.
+    mtd keepsCachedBase(inst: *const Inst)->bool
+    {
+        if .isCopying
+        {
+            return false
+        }
+
+        if inst.dst != NoValue
+        {
+            let place = .allocator.places[inst.dst]
+            if inst.dst == .cachedBase or place == .allocator.places[.cachedBase] or
+               (place >= LoadedBase and place != NoPlace)
+            {
+                return false
+            }
+        }
+
+        if inst.op == .Nop and (inst.flags & .Vector)
+        {
+            return false
+        }
+
+        if inst.isFused()
+        {
+            return true
+        }
+
+        switch inst.op
+        {
+        case .Nop:
+            return true
+
+        case .Load, .SlotAddress:
+            return inst.type < .F32 and .addressKeepsR11(inst.c)
+
+        case .Store:
+            let address = ref .body.addresses[inst.c]
+            return inst.form == .None and address.kind == .Value and address.base == .cachedBase and
+                   fits32(address.disp) and .indexIsRegister(address) and
+                   ((inst.flags & .ImmB) or .isAllocatedRegister(inst.b))
+
+        case .Copy, .Neg, .Not, .ExtendS, .ExtendU, .Truncate:
+            return inst.type < .F32 and inst.form == .None and not (inst.flags & (.MemA | .MemB)) and
+                   .isAllocatedRegister(inst.a)
+
+        case .Add, .Sub, .And, .Or, .Xor, .Shl, .ShrS, .ShrU:
+            return inst.type < .F32 and inst.form == .None and not (inst.flags & (.MemA | .MemB)) and
+                   .isAllocatedRegister(inst.a) and ((inst.flags & .ImmB) or .isAllocatedRegister(inst.b))
+
+        case .Select:
+            if inst.type >= .F32 or (inst.form != .None and inst.form != .SameFlags) or
+               not .isAllocatedRegister(inst.a) or not .isAllocatedRegister(inst.b)
+            {
+                return false
+            }
+
+            if inst.form == .SameFlags
+            {
+                return true
+            }
+
+            if inst.flags & .Fused
+            {
+                let test = ref .body.insts[inst.c]
+                return test.type < .F32 and test.form == .None and not (test.flags & (.MemA | .MemB)) and
+                       .isAllocatedRegister(test.a) and ((test.flags & .ImmB) or .isAllocatedRegister(test.b))
+            }
+
+            return .isAllocatedRegister(inst.c)
+
+        default:
+            return false
+        }
+    }
+
+    mtd const isAllocatedRegister(value: u32)->bool
+    {
+        return value != NoValue and not .body.values[value].remat and .regOf(value) != NoReg
+    }
+
+    mtd const indexIsRegister(address: *const Address)->bool
+    {
+        return address.index == NoValue or .isAllocatedRegister(address.index)
+    }
+
+    // Mirrors the cases of addressOf that do not need either scratch register.
+    mtd addressKeepsR11(index: u32)->bool
+    {
+        let address = ref .body.addresses[index]
+        if not fits32(address.disp) or not .indexIsRegister(address)
+        {
+            return false
+        }
+
+        switch address.kind
+        {
+        case .Slot:  return true
+        case .Data:  return address.index == NoValue or .isInModule(address.disp)
+        case .Value: return .isAllocatedRegister(address.base)
+        }
+    }
+
+    // A plain load with a spilled base leaves that base in r11 after the access.
+    mtd cacheLoadedBase(inst: *const Inst)
+    {
+        let address = ref .body.addresses[inst.c]
+        let output  = .allocator.places[inst.dst]
+        if inst.type >= .F32 or inst.form != .None or
+           (output >= LoadedBase and output != NoPlace) or
+           address.kind != .Value or not fits32(address.disp) or not .indexIsRegister(address) or
+           .body.values[address.base].remat
+        {
+            return
+        }
+
+        let place = .allocator.places[address.base]
+        if place >= SpillBase and place < LoadedBase and output != place
+        {
+            .cachedBase = address.base
+        }
+    }
+
     // Writes `inst`, and keeps track of what the zero flag tells.
     mtd emitInst(inst: *const Inst, at: u32)
     {
+        if .cachedBase != NoValue and not .keepsCachedBase(inst)
+        {
+            .cachedBase = NoValue
+        }
         let isKnown  = .zeroEnd == .asm.size()
         let hasCarry = .carryEnd == .asm.size()
         .isSum   = false
         .current = at
         .writeInst(inst, at)
+        if inst.op == .Load and not inst.isFused() and not .isCopying
+        {
+            .cacheLoadedBase(inst)
+        }
+        else if inst.op == .Store
+        {
+            .cachedBase = NoValue
+        }
         if .isSum
         {
             .carryAt  = at
@@ -3206,6 +3347,7 @@ private impl Emitter
     mtd copyBlock(block, at: u32)
     {
         let info = .body.blocks[block]
+        .cachedBase = NoValue
         .isCopying = true
         .codeBlock = block
         .enterRegion(block)

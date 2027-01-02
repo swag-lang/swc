@@ -282,6 +282,81 @@ using Core, Pixel, Gui
     Swag.require(visited.image.isValid() and not visited.needsOnline)
 }
 
+// Home asks for local artwork only. It keeps the poster that the Explorer found, in place of a
+// frame, and remembers it for its next opening. It shows a frame when online films are off, or when
+// the folder of the film is set to local pictures.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(64, 64)
+    let source = Testing.tempFilePath("scope-home-", " (1982).mkv")
+    discard expect File.writeAllText(source, "fixture")
+    defer catch File.delete(source)
+    var policy = ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}}
+    let online = expect ThumbnailCache.key(source, settings: ThumbnailSettings.cacheIdentity(policy.encode(), source))
+    defer catch File.delete(online)
+    policy.localArtworkOnly = true
+    let local = expect ThumbnailCache.key(source, settings: ThumbnailSettings.cacheIdentity(policy.encode(), source))
+    defer catch File.delete(local)
+    Swag.require(local != online)
+
+    var frame = Image.create(24, 18, .RGB8)
+    expect ThumbnailCache.write(local, ref frame)
+    expect ThumbnailCache.rememberFile(source, local)
+    var poster = Image.create(20, 30, .RGB8)
+    stampMovieCache(ref poster)
+    expect ThumbnailCache.write(online, ref poster)
+
+    var home: ExplorerPreview
+    home.path        = source
+    home.recentFile  = true
+    home.foundPoster = true
+    home.settings    = policy.encode()
+    home.start(ref host.surfaceWnd)
+    home.wait()
+    host.pump()
+    Swag.require(home.image.height == 30 and not home.needsOnline and not home.service.ready)
+    Swag.require(ThumbnailCache.readRecentFile(source).height == 30)
+
+    // The picture remembered from the last session follows the settings too.
+    for allowed in [true, false]
+    {
+        var saved: ExplorerPreview
+        saved.path        = source
+        saved.recentFile  = true
+        saved.cachedOnly  = true
+        saved.foundPoster = allowed
+        saved.settings    = policy.encode()
+        saved.start(ref host.surfaceWnd)
+        saved.wait()
+        host.pump()
+        Swag.require(saved.image.isValid() == allowed)
+    }
+
+    var folder: ExplorerPreview
+    folder.path       = source
+    folder.recentFile = true
+    folder.settings   = policy.encode()
+    folder.start(ref host.surfaceWnd)
+    folder.wait()
+    host.pump()
+    Swag.require(folder.image.height == 18)
+
+    policy.onlineMovies = false
+    let plain = expect ThumbnailCache.key(source, settings: ThumbnailSettings.cacheIdentity(policy.encode(), source))
+    defer catch File.delete(plain)
+    expect ThumbnailCache.write(plain, ref frame)
+    var offline: ExplorerPreview
+    offline.path        = source
+    offline.recentFile  = true
+    offline.foundPoster = true
+    offline.settings    = policy.encode()
+    offline.start(ref host.surfaceWnd)
+    offline.wait()
+    host.pump()
+    Swag.require(offline.image.height == 18)
+}
+
 #test
 {
     let folder = Testing.tempFilePath("scope-album-", "")

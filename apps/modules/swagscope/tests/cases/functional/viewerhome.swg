@@ -605,3 +605,65 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     Swag.require(scene.views.count == 1)
     discard host.renderSettled(ref host.surfaceWnd)
 }
+
+// The pictures of a file on the home follow the choice made in its folder.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = homeWindow(ref host, false)
+    let home   = window.home
+    completeHomePreviews(ref host, home)
+    let folder = Testing.tempFilePath("scope-artwork-", "")
+    expect Directory.create(folder)
+    defer catch Directory.delete(folder, recurse: true)
+    let file = Path.combine(folder, "film (1982).txt")
+    discard expect File.writeAllText(file, "fixture")
+    window.recent.clear()
+    window.rememberRecent(file)
+    home.refresh()
+    completeHomePreviews(ref host, home)
+    Swag.require(home.preview.path == file and home.preview.foundPoster)
+
+    // The home already on screen asks again as soon as the setting changes.
+    window.applyOnlineMedia(false, false)
+    Swag.require(not home.previewsSettled())
+    completeHomePreviews(ref host, home)
+    Swag.require(not home.preview.foundPoster)
+    window.applyOnlineMedia(true, false)
+    completeHomePreviews(ref host, home)
+    Swag.require(home.preview.foundPoster)
+
+    window.privacy.rememberFolderView(ExplorerFolderState{path: folder, artwork: .Local})
+    home.refresh()
+    completeHomePreviews(ref host, home)
+    Swag.require(home.preview.path == file and not home.preview.foundPoster)
+}
+
+// A film stands in the frame of a poster before its picture arrives, and the names of a line stay
+// level. The shape given to the tiles of its folder wins over its name.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = homeWindow(ref host, false)
+    let home   = window.home
+    completeHomePreviews(ref host, home)
+    window.recent.clear()
+    window.recent.add("X:/other/notes.txt")
+    window.recent.add("X:/films/First Film (1982).mkv")
+    window.recent.add("X:/other/photo.png")
+    window.onlineMovies = true
+    home.refresh()
+    Swag.require(home.rows[1].upright and not home.rows[0].upright and not home.rows[2].upright)
+    let film  = home.pictureRect(1)
+    let photo = home.pictureRect(2)
+    Swag.require(film.height > film.width and photo.height < photo.width)
+    Swag.require(film.width == photo.width and film.bottom() == photo.bottom())
+    Swag.require(home.rowRect(1).bottom() == home.rowRect(2).bottom())
+
+    window.privacy.rememberFolderView(ExplorerFolderState{path: "X:/films", forced: true, board: .Grid})
+    window.privacy.rememberFolderView(ExplorerFolderState{path: "X:/other", forced: true, board: .Posters})
+    home.refresh()
+    Swag.require(not home.rows[1].upright and home.rows[0].upright and home.rows[2].upright)
+    Swag.require(home.pictureRect(0).height > home.pictureRect(0).width)
+    completeHomePreviews(ref host, home)
+}

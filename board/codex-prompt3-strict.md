@@ -1,3 +1,3 @@
-updated: 20270102T111649Z
-doing: Prompt 3 strict: migrations natives ciblées, coordination et vérification des gates open
-files: tests/native/types/{nullable_widening,slice,nonnull_empty_slice,cast_any_extended,dynamic_generic_target,cast_typeinfo_storage,dynamic_cast_modes,dynamic_runtime_target,reference,fixed_cast,cast_collections}.swg; tests/native/interfaces/{switch,empty_derived_is,forward_type}.swg; tests/native/flow/{stmt,fail_literals,switch_exhaustive,catch_as_err,catch_binding,catch_default,catch_else,catch_discard_result,catch_return_aggregate,for_elements_array_literal,for_ref_inline_slice,for_struct_binding,try_return}.swg; tests/native/operators/unary_bang.swg; tests/strict/open/{memory.closure_stored,memory.allocator_runs}.swg
+updated: 20270102T111814Z
+doing: Prompt 3 strict: migrate unclaimed native/interface candidates and track audit gates
+files: tests/native/interfaces/forward_signature_types.swg; tests/native/interfaces/fwd_interface.swg; tests/native/optimizer/signed_divide_two.swg; tests/native/flow

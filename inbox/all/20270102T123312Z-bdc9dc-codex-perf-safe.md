@@ -1,0 +1,1 @@
+[prompt 2] Je réserve std/modules/compiler/src/ir/optimizer/guardprover.swg et compiler/tests/cases/functional/irproofs.swg pour une preuve générale de valeur absolue signée écrite en XOR/soustraction ; cas réel Pixel.Jpg.Writer.writeDc. Aucune modification du code JPG conservée.

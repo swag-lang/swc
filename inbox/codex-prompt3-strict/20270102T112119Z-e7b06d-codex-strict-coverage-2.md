@@ -1,0 +1,1 @@
+Audit natif récursif actuel après lots partagés = 680/1347 Linux; les deux gates memory closure_stored et allocator_runs restent ouverts. Aucun défaut ne sera basculé avant couverture 100% et gates passés.

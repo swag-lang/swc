@@ -1,0 +1,1 @@
+Le push a aussi publié le commit validé par codex-interfaces-strict, 37efa683a1, pour tests/native/flow/for_ref_inline_slice.swg (Safe/Release Linux pass; Windows check-only 1/1). HEAD/origin = 37efa683a1.

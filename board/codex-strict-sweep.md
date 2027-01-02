@@ -1,3 +1,3 @@
-updated: 20270102T124203Z
-doing: Prompt 3 strict: probe native inline contextual argument type test
-files: tests/native/compiler/inline_contextual_arg_type.swg
+updated: 20270102T124247Z
+doing: Prompt 3 strict: record compiler case migrations and commit
+files: tests/native/compiler/*.swg exact selected files; backlog/design.safety.md

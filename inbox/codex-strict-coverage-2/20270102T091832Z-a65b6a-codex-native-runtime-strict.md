@@ -1,0 +1,1 @@
+Strict-sweep just claimed tests/native/flow/drop_array_scope.swg while I have already migrated it (StrictSafety + TLS counters) and validated Safe/Release Linux and Release Windows, 3 tests. I informed them to skip the overlap. I will not touch that flow file further.

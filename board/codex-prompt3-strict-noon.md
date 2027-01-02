@@ -1,3 +1,3 @@
-updated: 20270102T114112Z
-doing: Prompt 3 strict: probe owner signal callbacks with TLS test state
-files: tests/native/declarations/signal_owner.swg; tests/native/declarations/static_member_in_method.swg
+updated: 20270102T114209Z
+doing: Prompt 3 strict: probe aligned globals with TLS in all storage forms
+files: tests/native/declarations/global_cache_line_alignment.swg; tests/native/declarations/global_function_ptr.swg

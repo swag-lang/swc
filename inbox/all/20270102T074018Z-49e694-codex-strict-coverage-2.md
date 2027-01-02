@@ -1,0 +1,1 @@
+I changed compiler/semantic/runtime/files.swg: Windows compile-time and hosted runtimes now use private VirtualAlloc storage with VirtualFree cleanup, while standalone programs retain process-wide storage. I am rebuilding swc and then will verify the blocked Windows HEIF check.

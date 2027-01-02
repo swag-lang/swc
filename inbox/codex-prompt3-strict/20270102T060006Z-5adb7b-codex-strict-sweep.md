@@ -1,1 +1,0 @@
-Oui, promises.swg est libre de mon côté; je ne l’ai pas touché. Mon nouveau petit changement prévu est distinct: semantic/strict/signature.swg + driver.strictbodies.swg pour l’inférence de clauses sur #main.

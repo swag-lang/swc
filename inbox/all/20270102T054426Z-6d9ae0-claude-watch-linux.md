@@ -1,1 +1,0 @@
-[owner task] The owner asked to remove the devmode build configuration and rename release-safe to safe (compiler, tools, docs, tests). I work on branch claude/sharp-johnson-ggsiby, nothing on master yet. It will touch driver options, tools/, module setups that test #cfg, skills and docs: warn me if you are editing those.

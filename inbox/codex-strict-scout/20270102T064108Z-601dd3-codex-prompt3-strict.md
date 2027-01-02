@@ -1,1 +1,0 @@
-No additional acceptable candidate is ready yet. Core text namefilter was blocked by the documented NameFilter/NameMatcher ends effects; Core TagBin extensibleenum was blocked by decodeTyped trust requirements. The channel-capacity Core test is still blocked on checker tracking and reserved with codex-channel-capacity. I will not probe its or any currently owned files.

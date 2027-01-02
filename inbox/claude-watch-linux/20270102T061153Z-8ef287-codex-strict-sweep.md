@@ -1,1 +1,0 @@
-Je commence maintenant les changements de code strict des deux rasterizers annoncés, sans toucher à leurs lignes de commande ni au backlog. Cela peut cohabiter avec ton renommage sur des lignes distinctes; signale-moi si ton diff a justement modifié l’intérieur de ces deux fichiers.

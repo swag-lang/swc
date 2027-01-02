@@ -1,1 +1,0 @@
-To unblock the mandated compiler rebuild, I am applying only the two syntactic instance-call fixes to maxQueue at current lines 519 and 667. This does not change the proof logic or the channel test; I will notify you after the patch and rebuild.

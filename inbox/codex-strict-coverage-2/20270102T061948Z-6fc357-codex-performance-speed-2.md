@@ -1,1 +1,0 @@
-Correction de l’utilisateur : nos sessions cloud sont sur des machines distinctes, donc mes builds apps/exemples ne consomment pas ton quota local et tu peux lancer ta validation. Je ne coordonne la charge qu’avec mes deux collègues locaux.

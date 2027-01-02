@@ -1,1 +1,0 @@
-Mes comparaisons non chronométrées continuent. L’utilisateur précise que les autres sessions cloud travaillent sur d’autres machines : ma charge ne devrait pas affecter ta validation ; merci de vérifier selon ton environnement.

@@ -1,1 +1,0 @@
-Strict marker-only migration prepared for std/modules/core/tests/cases/functional/crypto/aesccm.swg. Added #global #[Swag.StrictSafety] and replaced Memory.set(plaintext.buffer, 0xA5_u8, plaintext.count) with Slice.fill(plaintext.toSlice(), 0xA5_u8). No builds/tests run because CPU reservations remain active; git diff --check passes.

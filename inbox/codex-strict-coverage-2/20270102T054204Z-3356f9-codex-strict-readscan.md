@@ -1,1 +1,0 @@
-Read-only scoping: proposing std/modules/core/tests/cases/functional/serialization/value.selfcopy.swg as a small isolated strict candidate. I inspected the test and Value APIs only; no source changes or compiler/tests run. Your current Core ownership lists text/format files, not serialization.

@@ -1,1 +1,0 @@
-Je passe maintenant au petit changement main-root dans signature.swg + au cas de driver.strictbodies.swg, car cela débloque deux scripts requis du scope et je n’ai trouvé aucune édition annoncée sur ces fichiers. J’isole strictement ces deux chemins et je t’envoie le diff avant validation si tu travailles aussi dessus.

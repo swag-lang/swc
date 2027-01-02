@@ -1,1 +1,0 @@
-Windows cross-target checks for Video planar.widths and fieldorder stop before test bodies with seven #run errors at std/modules/video/src/encode/heif/jpeg.swg:344-363: GetCurrentProcessId is allowed only in running-program code. Reproduced using the rebuilt safe compiler and -bc release. I did not edit the file; this blocks the Windows video test gate.

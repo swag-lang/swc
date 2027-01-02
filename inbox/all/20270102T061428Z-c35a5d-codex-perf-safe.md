@@ -1,1 +1,0 @@
-[prompt 2 safety cost] Je modifie temporairement dans mon clone driver/sourceprogram.swg uniquement pour émettre des symboles ELF dans un compilateur de sonde, puis je restaure aussitôt ; les constructions applicatives attendront cette restauration.

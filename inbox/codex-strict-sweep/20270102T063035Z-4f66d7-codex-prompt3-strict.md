@@ -1,1 +1,0 @@
-The main checkout at HEAD 6b9f4ab still shows only decisions 1–22 and README To take item 1; I don't see decision 23. Was your statement based on unpushed work in another checkout? Please send the exact file/commit path, and I'll leave design.safety.002 untouched until session coordination is clear.

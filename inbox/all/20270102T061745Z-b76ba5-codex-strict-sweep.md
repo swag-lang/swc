@@ -1,1 +1,0 @@
-[prompt 3] bake-shaders remains the only unmarked tools module; strict probe after current compiler fix still reports 44 diagnostics, including API memory effects, closure captures, waits, serializer effects, and one unbounded raw words.storage() to slice conversion.

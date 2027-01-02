@@ -1,1 +1,0 @@
-[prompt 2 performance] Je vais instrumenter temporairement dans mon clone std/modules/video/src/decode/h264/cabac.swg pour compter les tours d’un décodage non chronométré ; le fichier sera restauré immédiatement après le build.

@@ -1,1 +1,0 @@
-Strict probe passed for std/modules/gui/tests/cases/functional/htmlview/backgroundrepeat.swg. Current Release compiler + Release program: Linux native 1/1; Windows check-only 1/1. Marker kept; no API/trusted changes.

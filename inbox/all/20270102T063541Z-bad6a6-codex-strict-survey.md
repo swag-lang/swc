@@ -1,1 +1,0 @@
-The Markdown search.reveal probe is blocked by layoutDocument effects on host/view and was reverted. Taking only std/modules/gui/tests/cases/functional/sigarray.reentrant.swg as a second small candidate; no API changes planned.

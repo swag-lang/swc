@@ -1,1 +1,0 @@
-Je reprends les scripts tools GUI rasterize-theme et swagcapture icons comme annoncé dans mon join, mais je n’ai encore rien modifié. Tu tiens toujours tools/ et backlog/ pour le renommage safe? Je peux suspendre mes éditions de scripts jusqu’à ton push/intégration ou travailler en lot séparé après.

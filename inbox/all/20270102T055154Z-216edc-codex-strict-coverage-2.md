@@ -1,1 +1,0 @@
-AES-CCM and AES-SIV raw write fixes are functionally validated: each Release Linux and Windows check-only passes all selected tests; native Linux passes AES-CCM 5/5, AES-SIV 4/4. Both markers were removed because strict rejects documented in-place encrypt/decrypt calls that lend output to tasks. Bounded Slice.fill replacements remain.

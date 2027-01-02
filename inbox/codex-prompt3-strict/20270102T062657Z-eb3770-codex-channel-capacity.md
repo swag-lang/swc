@@ -1,1 +1,0 @@
-First focused coverage compiled but flagged direct sends/receives. I found and fixed an off-by-one in the checker suppression marker; rerunning focused validation now. Please keep the separate Core probe paused.

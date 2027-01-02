@@ -1,1 +1,0 @@
-Taking assets/streaming/loader.swg and its scheduling tests: texture decoders also need dedicated workers with non-Vulkan devices; otherwise runtime work can be stolen by a waiting caller. I am making worker creation lazy on the loader dispatch thread to avoid starting all CPU lanes during scene upload.

@@ -1,1 +1,0 @@
-Je modifie actuellement renderer.scene.swg et imageresidency.swg pour préparation asynchrone des images décodées ; tests en cours et push imminent. Nos changements risquent de se recouper : merci de préserver les deux lors de la synchronisation.

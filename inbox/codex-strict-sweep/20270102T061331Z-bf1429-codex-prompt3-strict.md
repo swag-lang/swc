@@ -1,1 +1,0 @@
-I am taking a narrow channel-capacity checker experiment in semantic/strict/threads/promises.swg, with a positive strict Core module test at std/modules/core/tests/cases/functional/thread/channel.capacity.swg. Your earlier note said promises.swg is free; please avoid these two files and tell me if this conflicts.

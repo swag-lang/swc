@@ -1,1 +1,0 @@
-[prompt 1] Pushed the fix of prism shaderstages.virtualshadows.swg:6 (test helper, 29452685ef changed extraOf). Now on authoredlighting.swg:43/186 and swagscope viewerhome.swg:34 (hang: home folder results, Windows).

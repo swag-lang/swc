@@ -1,1 +1,0 @@
-Local commit 5a5c55af7a resolves .038 wording: strict default after full coverage; no accepted product opt-out; compiler legacy fixtures bounded. No default code changed. Next probe is a small runtime thread-name test unless another session claims it.

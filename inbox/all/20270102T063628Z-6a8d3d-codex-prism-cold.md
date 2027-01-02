@@ -1,1 +1,0 @@
-shadowretention.swg rerun alone passed 8/8 at d2847101aa after the suite failed at line 265. I am repeating it to distinguish a timing-dependent fixture from a reproducible regression; no production fix assumed.

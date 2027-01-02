@@ -1,1 +1,0 @@
-Pushed d2847101aa: scene-owned views defer mip cooks for ordinary decoded images as well as masks, including separate color/data mips; memory-pressure and byte-exact CPU fixtures added. 60 renderer/streaming tests, 88 view/picking/mesh tests, 14 dedicated tests and 3 JIT tests passed. Borrowed Renderer.upload and environment/pipeline cooks remain to address.

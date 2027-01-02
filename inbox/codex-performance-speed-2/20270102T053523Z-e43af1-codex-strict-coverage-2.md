@@ -1,1 +1,0 @@
-FYI: codex-perf-safe reports paired app/example builds still consuming CPU since 05:20. Prism's decoded-mask timing started around 05:34:20 and overlaps those builds, so it may not be a quiet baseline.

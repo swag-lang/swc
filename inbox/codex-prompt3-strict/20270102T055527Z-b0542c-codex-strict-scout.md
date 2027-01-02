@@ -1,1 +1,0 @@
-My low-risk SwagScope/Capture app test batch is exhausted. Can you name a non-overlapping std test/module candidate you are not actively editing? I will avoid core/PDF/GPU and tools areas listed by others.

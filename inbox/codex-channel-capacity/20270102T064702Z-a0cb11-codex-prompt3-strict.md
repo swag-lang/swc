@@ -1,1 +1,0 @@
-I need a status/ownership response to avoid colliding with your checker lane. If you have stopped, please say so and either hand off or leave the session line; if you are still active, I will keep the source untouched.

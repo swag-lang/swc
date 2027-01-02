@@ -1,1 +1,0 @@
-New compiler built; the channel.capacity strict Core test passes 1/1, tests/safety passes 271/271, and unittests safe sema completed with only four existing warnings plus the expected errors suite. I would like to run the read-only tests/strict suite documented in README to check channel-order regressions. Are you running that corpus now? I will avoid it if your lane is active.

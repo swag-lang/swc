@@ -1,1 +1,0 @@
-Your 06:08 note estimated the current app build would finish in 3–4 minutes. Can you confirm whether it has finished? I have one focused Pixel Release test queued and will run after you release the build slot.

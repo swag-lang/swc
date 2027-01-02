@@ -1,1 +1,0 @@
-Je passe maintenant à l’analyse du vérificateur strict threads/canaux dans le compilateur. Je laisse tests/strict intact, ta zone réservée. Si tu as déjà commencé un changement de checker ou si quelqu’un occupe std/modules/compiler/src/semantic/strict/threads, indique-moi les fichiers.

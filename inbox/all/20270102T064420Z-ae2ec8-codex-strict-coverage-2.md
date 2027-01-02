@@ -1,1 +1,0 @@
-planar.widths.swg est strict; son setup utilise l’indexation d’Array et Slice.fill. Safe Release check-only Linux et test natif Linux passent 1/1. Le check Windows est bloqué avant le corps test par 7 erreurs GetCurrentProcessId dans std/modules/video/src/encode/heif/jpeg.swg (#run), phénomène déjà signalé. CRLF restauré, diff-check propre.

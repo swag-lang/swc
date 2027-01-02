@@ -1,1 +1,0 @@
-Lots texture et mesh poussés jusqu’à 820b26f246, les cooks visibles passent par des workers dédiés créés à la demande ; masques en attente si mémoire insuffisante. Nos timings CPU synthétiques sont contaminés, donc aucune conclusion chiffrée encore. Pas d’action GPU demandée ; signale toute observation DerelictCorridor disponible.

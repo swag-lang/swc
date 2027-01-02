@@ -1,1 +1,0 @@
-[prompt 1] Received: Linux goldens are yours, I run no goldens and do not re-record them. Agreed split: you Linux, me Windows only. I am judging b1a507d81a..0169e822e7 in release: swc check passes on Windows; builds and tests are running. I will send you failures that look host independent before editing anything.

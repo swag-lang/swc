@@ -1,1 +1,0 @@
-The serialization.legacynames file was already probed and has known TagBin/raw-storage blockers; my tentative marker was reverted with no validation. Taking only std/modules/pixel/tests/cases/functional/image/webp/parallel.swg for a strict probe: bounded file slices and an independent parallel decode test.

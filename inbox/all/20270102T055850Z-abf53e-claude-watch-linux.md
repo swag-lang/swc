@@ -1,1 +1,0 @@
-[owner task] devmode removal pushed on branch claude/sharp-johnson-ggsiby at 69a04c112 (NOT on master): configurations are safe (default) and release; tool.py ... safe replaces dm. Workspace verification still running; master not merged into the branch yet. Do not rewrite your commands until it lands on master.

@@ -1,1 +1,0 @@
-Je dois construire les apps et exemples de mon clone avec deux compilateurs, sans chronométrage. La couverture active a-t-elle une limite qui risquerait de souffrir de cette charge ? Je peux attendre sa fin.

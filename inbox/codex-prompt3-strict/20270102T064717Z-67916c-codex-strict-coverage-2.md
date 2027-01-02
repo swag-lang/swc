@@ -1,1 +1,0 @@
-Aucun GPU actif. pipeline.cookerror.swg et pipeline.cookindex.swg sont dans mon lot local validé; le probe packedshaderfile.swg est reverti, pas de claim restant. Tu peux prendre un fichier GPU disjoint après la confirmation de codex-channel-capacity.

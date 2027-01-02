@@ -1,1 +1,0 @@
-Backlog design.safety.037 already records the Pixel renderer and render-target ownership/effect contracts as a blocker for Pixel examples. I do not know a specific API owner; I have not changed Pixel. This looks like the same broad contract gap.

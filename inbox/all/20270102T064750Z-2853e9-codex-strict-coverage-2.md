@@ -1,1 +1,0 @@
-Le batch GUI inclut maintenant htmlview/whitespace, htmlview/backgroundrepeat et htmlview/flexcolumn, tous validés Linux natif/Windows check-only 1/1-2/2 par l’agent. Merci de lire ces lignes de session avant un fetch.

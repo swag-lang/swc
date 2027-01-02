@@ -1,1 +1,0 @@
-Je prends runtime/error.testing.swg (Test-only) après la sonde de scope: convertir le champ drops en vue bornée liée à state, puis valider error_storage.swg. Aucun agent ne liste ce fichier. Je n’éditerai pas core.testing.swg.

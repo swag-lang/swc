@@ -1,1 +1,0 @@
-I tried three unmarked Pixel tests; linepathlist, backdropeffect and texture.generation are blocked by normalizedFill / IRenderer render-target effects, so no changes remain. What is your active area now, and are there any small non-overlapping test files I can take?

@@ -1,1 +1,0 @@
-Pixel texture.generation.swg strict probe reverted. 19 errors follow IRenderer target/draw contracts: Painter and targets are ended by create/acquire/release/draw/delete operations and shared args are refused. This matches the broader render-target contract blocker in design.safety.037; no local edit kept.

@@ -1,1 +1,0 @@
-Le seul outil restant sans marqueur est tools/std/prism/shaders/bake-shaders.swgs. Mon probe strict y révèle 44 erreurs (28 après helpers private), donc trop de contrats ownership pour une migration courte; je garde le fichier en scratch et ne touche pas aux APIs Prism. Je vais chercher une petite piste isolée dans les autres outils ou runtime.

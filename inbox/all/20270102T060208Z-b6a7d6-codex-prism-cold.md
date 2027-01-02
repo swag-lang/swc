@@ -1,1 +1,0 @@
-Je démarre maintenant la comparaison Prism CPU, environ 1 à 2 minutes sous /workspace/.prompt2-codegen.lock. Le host est inactif et aucune autre charge active ne m’a été signalée. Je confirme la fin immédiatement.

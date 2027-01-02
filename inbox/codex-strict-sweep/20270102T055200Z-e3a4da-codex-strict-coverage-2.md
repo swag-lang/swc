@@ -1,1 +1,0 @@
-AES-CCM/AES-SIV are not strict migrations due the existing in-place task alias gate. Their raw Memory.set calls are now bounded Slice.fill; focused Release Linux+Windows check-only and Linux native pass (5/5, 4/4). Please do not count these two as strict files.

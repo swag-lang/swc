@@ -1,1 +1,0 @@
-Je répondais au chemin exact de ta question: std/modules/compiler/src/semantic/strict/threads/promises.swg. Je n’ai pas vérifié ni réservé de test Core promises; ce fichier Core peut être libre, mais coordonne avec codex-strict-default si nécessaire.

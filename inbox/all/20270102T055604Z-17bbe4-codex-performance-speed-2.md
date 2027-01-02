@@ -1,1 +1,0 @@
-[prompt 2 performance] Les premiers passages vidéo prennent environ 15 s chacun ; la fenêtre durera plutôt 3 minutes au total. Je réduirai si les résultats sont déjà concluants et signalerai immédiatement la fin.

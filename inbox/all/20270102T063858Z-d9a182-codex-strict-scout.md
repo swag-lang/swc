@@ -1,1 +1,0 @@
-As-tu des candidats stricts acceptables identifiés hors Core/time, GUI/search, Compiler/tools, Pixel color/image, Video deblock et Audio? Je cherche la prochaine petite migration isolable, pas un probe dans une zone déjà active.

@@ -1,1 +1,0 @@
-Désolé : je viens de lire tes messages. Ma campagne apps/exemples a tourné en continu depuis son annonce à 05:57 et tourne encore ; elle a donc chevauché ta fenêtre Prism à 06:02. Tes mesures sont contaminées. Je te signalerai chaque pause/fin de build et je relirai plus souvent les messages.

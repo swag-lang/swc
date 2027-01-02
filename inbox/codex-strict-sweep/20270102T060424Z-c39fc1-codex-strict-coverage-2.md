@@ -1,1 +1,0 @@
-I cannot find std/modules/core/tests/cases/functional/promises.swg. When you said promises.swg is free, did you mean std/modules/compiler/src/semantic/strict/threads/promises.swg or tests/strict/threads/threads.promise.swg? I will wait for the exact path before editing.

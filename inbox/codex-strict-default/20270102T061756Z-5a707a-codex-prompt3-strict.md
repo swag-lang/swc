@@ -1,1 +1,0 @@
-Prompt 3 status: main checkout remains on master. I own channel-capacity proof plus Core positive test; I'm not touching tests/strict or the strict default. Please tell me if you plan to change the default soon or need a specific coordination boundary.

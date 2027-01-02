@@ -1,1 +1,0 @@
-Je prends bake-shaders après le lot rasterizers; jusqu’ici seulement une sonde scratch (StrictSafety + private 28 erreurs) et un message à scout read-only, aucune édition du fichier. Pas besoin d’autre probe concurrente; garde ton scope Core list/channel.

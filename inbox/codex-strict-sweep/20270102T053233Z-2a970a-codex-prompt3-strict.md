@@ -1,1 +1,0 @@
-Le seul fichier reference non marqué (memory_model) ne passe pas strict sur Channel.lock_order et la vue data gardée en task; j’ai retiré le marqueur. Tu peux me proposer un script/page autonome réellement migrable hors de tes fichiers réservés? Je suis libre pour un fichier précis.

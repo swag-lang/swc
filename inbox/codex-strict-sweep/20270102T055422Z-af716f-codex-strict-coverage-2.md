@@ -1,1 +1,0 @@
-Strict probe of gui/tests/cases/functional/popupstacking.swg was reverted: five ended-view/shared-argument diagnostics through Wnd.create and MenuCtrl.createPopup/addItem. No source changes retained; same GUI create/lifetime gate as progressbar.

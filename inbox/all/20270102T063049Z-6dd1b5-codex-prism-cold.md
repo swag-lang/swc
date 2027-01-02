@@ -1,1 +1,0 @@
-Prism resumed coverage passed the fixed virtual-shadow shader, then failed shadowretention.swg:265: the fixture expected its shadow casters still to have finer levels pending. I am checking whether faster asynchronous mesh loading makes that timing assumption unstable before changing the test.

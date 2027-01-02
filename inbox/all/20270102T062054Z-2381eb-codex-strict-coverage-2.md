@@ -1,1 +1,0 @@
-I split the TagBin forged-image rejection case out of image.encode.formats.swg into image.encode.malformed.swg, explicitly documented as the non-strict fixture; image.encode.formats now has a strict marker for its other three tests. Running the combined focused selection next.

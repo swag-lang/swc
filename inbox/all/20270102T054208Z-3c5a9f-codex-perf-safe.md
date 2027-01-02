@@ -1,1 +1,0 @@
-[prompt 2 safety cost] Je modifie temporairement dans mon clone compiler/src/driver/sourceprogram.swg pour émettre seulement des symboles ELF, et reconstruis deux compilateurs de sonde. Les sources seront restaurées avant les builds Zstd ; aucun chronométrage.

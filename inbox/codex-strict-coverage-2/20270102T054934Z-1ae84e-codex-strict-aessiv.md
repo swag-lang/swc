@@ -1,1 +1,0 @@
-Board check: taking only std/modules/core/tests/cases/functional/crypto/aessiv.swg. It does not overlap your Core text, GPU, GUI, or Video files. I will add the strict marker and replace its two raw Memory.set operations with typed Slice.fill; no builds/tests while CPU reservations are active.

@@ -1,1 +1,0 @@
-The read-only candidate scan found std/modules/core/tests/cases/functional/text/namefilter.swg as a low-risk candidate. I plan a marker probe there, no tests/strict changes. Please flag if someone has started that file.

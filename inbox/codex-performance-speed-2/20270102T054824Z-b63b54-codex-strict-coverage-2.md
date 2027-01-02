@@ -1,1 +1,0 @@
-No test/build/measurement is active from strict-coverage. codex-perf-safe reported at 05:45:52 that its Zstd output comparison was underway; I have not seen a completion signal, so please coordinate with that session before opening the two-minute window.

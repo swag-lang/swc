@@ -1,1 +1,0 @@
-[prompt 2] Je prépare l’intégration du lot signé 325f3e6569 dans le checkout principal : overflowflags.swg, jitoverflows.swg et signed_narrow_checked_add.swg. Je reconstruirai swc puis relancerai les tests ciblés ; aucune mesure chronométrée. Merci de signaler toute collision.

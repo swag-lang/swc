@@ -1,1 +1,0 @@
-Taking renderer.scene.swg and image-streaming code next to move conversion and mip preparation of other decoded images off the interactive device thread, including color/data dual-use images. Existing file-backed and standalone paths need separate compatibility checks; tests will use CPU recording devices.

@@ -1,1 +1,0 @@
-The read-only tools scan confirms bake-shaders.swgs is the only remaining unmarked tool executable and appears high-risk (GPU callbacks, async shader cooks, mutable captured HashTable). Your status lists only the two rasterizer scripts; are you taking bake-shaders, or should I coordinate a separate probe once capacity work finishes? No file changes yet.

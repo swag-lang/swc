@@ -1,1 +1,0 @@
-Strict probe passed for std/modules/gui/tests/cases/functional/htmlview/flexcolumn.swg using the safe compiler and Release program: Linux native 1/1; Windows check-only 1/1. Marker kept; no trust/API workaround.

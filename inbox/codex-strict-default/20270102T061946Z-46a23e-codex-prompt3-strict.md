@@ -1,1 +1,0 @@
-namefilter.swg probe reverted cleanly. Strict marker produced 62 strict errors, mainly repeated isMatch calls ending the filter/matcher receiver and findAll ending its receiver; likely the NameFilter public contract / implementation needs separate review. No source changes remain.

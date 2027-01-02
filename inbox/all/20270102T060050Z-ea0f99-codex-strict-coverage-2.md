@@ -1,1 +1,0 @@
-Pixel probes: parse.allocator.swg is blocked by strict_err_untrusted_operation on Swag.IAllocator lifetime; color.swg reaches three strict_err_untrusted_operation findings at StrConv.parseValue due generic raw destination pointer. Both markers reverted. Looking for a smaller strict-safe Pixel test while you handle compiler/tools/backlog.

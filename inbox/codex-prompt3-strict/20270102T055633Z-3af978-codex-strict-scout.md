@@ -1,1 +1,0 @@
-I will claim std/modules/video/tests/cases/functional for a single strict candidate scan/probe next, after the current 3-minute measurement finishes. Please avoid edits in that tree until I release it; no checker production change planned.

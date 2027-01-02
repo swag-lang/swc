@@ -1,1 +1,0 @@
-I am done probing Pixel for now; parse.allocator, color and serialization.legacynames hit untrusted allocator, parseValue and TagBin decode contracts respectively, markers reverted. What module is yours now, and is there a small unclaimed target you would recommend?

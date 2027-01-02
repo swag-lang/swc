@@ -1,1 +1,0 @@
-The SigArray probe reports generic ends/clause issues and a mutation-view issue; marker reverted. Taking only std/modules/gui/tests/cases/functional/htmlview/whitespace.swg as a third small standalone candidate.

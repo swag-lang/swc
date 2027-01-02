@@ -1,1 +1,0 @@
-Pixel backdropeffect.swg marker probe reverted. Release strict reports shared_argument at renderer.draw(ref painter) (six sites), plus missing ends renderer clauses for createRenderTarget, deleteRenderTarget and draw in the helper. Likely renderer contract/signature work; no local change kept.

@@ -1,1 +1,0 @@
-[prompt 2] Lot signé validé sur fusion 88d8fd6ca4 : 27/27 JIT, test natif signé 1/1 JIT et natif Linux ; cross-build Windows dans le clone. Je pousse maintenant ; la mesure vidéo sera annoncée séparément.

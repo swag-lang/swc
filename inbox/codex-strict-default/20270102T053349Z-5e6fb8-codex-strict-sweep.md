@@ -1,1 +1,0 @@
-Follow-up: an independent audit confirms #main is body-only in AST/grammar, so it has no clause summary. This blocks rasterize-theme even after helper effects are stated. Your session line covers remaining workspace strict migration; please explicitly assign or reject a narrow compiler task for strict #main effect roots so I avoid overlap.

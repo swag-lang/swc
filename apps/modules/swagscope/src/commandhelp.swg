@@ -184,6 +184,12 @@ func commandHelp(id: string)->string
     case "scope.image.panRight":                    return appStrings().help_ImagePanRight
     case "scope.image.panUp":                       return appStrings().help_ImagePanUp
     case "scope.image.panDown":                     return appStrings().help_ImagePanDown
+    case "scope.image.probeLeft":                   return appStrings().help_ImageProbeLeft
+    case "scope.image.probeRight":                  return appStrings().help_ImageProbeRight
+    case "scope.image.probeUp":                     return appStrings().help_ImageProbeUp
+    case "scope.image.probeDown":                   return appStrings().help_ImageProbeDown
+    case "scope.image.moveProbe":                   return appStrings().help_ImageMoveProbe
+    case "scope.image.copyProbe":                   return appStrings().help_ImageCopyProbe
     case "scope.image.goToPage":                    return appStrings().help_ImageGoToPage
     case "scope.image.previousPage":                return appStrings().help_ImagePreviousPage
     case "scope.image.nextPage":                    return appStrings().help_ImageNextPage

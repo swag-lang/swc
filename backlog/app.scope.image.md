@@ -13,14 +13,14 @@ Reference product: [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwe
 
 - Tags: #feature #ui #image
 - Evidence: `ImageView.pixelAt` maps pointer positions to decoded picture pixels through pan,
-  zoom and the temporary transform. Ctrl+Shift+C copies the last probe's straight 8-bit color
-  as hex. Source channel depth, palette index, keyboard stepping, copying coordinates with the
-  values and distance/angle measurements are unavailable.
-- Next: let the keyboard move a probe one pixel at a time at high zoom and copy its reading, then
-  add a non-destructive line/rectangle measurement overlay.
+  zoom and the temporary transform. The keyboard moves the probe one pixel at a time, the view
+  following it, and copies its color or its whole reading. The picture itself does not mark the
+  probed pixel. Source channel depth, palette index and distance/angle measurements are unavailable.
+- Next: mark the probed pixel on the picture, then add a non-destructive line/rectangle
+  measurement overlay.
 - Done when: stored and converted channel values are distinguished, alpha and out-of-bounds states
-  are explicit, keyboard movement reaches individual pixels at high zoom, and distance/size can be
-  reported in pixels and physical units when resolution metadata exists.
+  are explicit, and distance/size can be reported in pixels and physical units when resolution
+  metadata exists.
 
 ### app.scope.image.002 — Image analysis lacks advanced scopes and palette inspection
 
@@ -79,12 +79,13 @@ Reference product: [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwe
 ### app.scope.image.006 — Extend image comparison with diagnostics and per-pixel deltas
 
 - Tags: #feature #ui #image
-- Evidence: comparison has linked framing, fit/pixel alignment and amplified RGB differences.
-  The dual probe gives the two source values; there is no explicit delta, heat-map scale or
-  color-space mismatch policy. The difference view compares red, green and blue only, and draws
-  nothing, without saying why, when the two sizes need a canvas above a fixed 16 megapixels.
-- Next: display the size and color-space differences, then add a per-pixel delta and a heat map
-  with a declared scale. Reuse the probe work in app.scope.image.001.
+- Evidence: comparison has linked framing, fit/pixel alignment and amplified RGB and opacity
+  differences, which mark the areas only one picture covers and name differing sizes. The dual probe
+  gives the two source values; there is no explicit delta, heat-map scale or color-space mismatch
+  policy. The difference is computed on the GUI thread, as large as the memory of the machine allows.
+- Next: display the color-space differences, then add a per-pixel delta and a heat map with a
+  declared scale. Reuse the probe work in app.scope.image.001. Move a large difference off the GUI
+  thread.
 - Done when: readers can inspect both source values and their delta and distinguish absolute
   difference from a scaled heat map, including when sizes or color spaces differ.
 - Related: app.scope.image.001

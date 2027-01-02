@@ -61,7 +61,7 @@ using Core, Gui, Viewers
 // partial table or value rows.
 #test
 {
-    const Source = "name = 'report'\n[[source]]\nurl = 'https://example.test/report'"
+    const Source = "name = 'report'\nmask = 0xFF"
     let path = Testing.tempFilePath("scope-toml-fallback-", ".toml")
     defer discard catch File.delete(path)
     discard expect File.writeAllText(path, Source)
@@ -82,6 +82,69 @@ using Core, Gui, Viewers
     Swag.require(code.editor.text() == Source)
 }
 
+// Each `[[...]]` header adds an element, which owns the keys and subtables that follow it.
+#test
+{
+    const Source = "[[source]]\nurl = 'a'\n[source.auth]\nuser = 'x'\n[[source]]\nurl = 'b'\n[[source.mirror]]\nurl = 'c'\n[[source.mirror]]\n"
+    let path = Testing.tempFilePath("scope-toml-arrays-", ".toml")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllText(path, Source)
+
+    var host: Testing.HeadlessHost
+    host.setup(920, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.queueFile(path, remember: false)
+    completeQueuedViewerFile(ref host, window)
+    let code = assume cast(*Code.Panel, window.instances[window.activeChoiceIndex].view)
+    let tree = unwrap code.tomlStructure
+    Swag.require(window.runCommand(ViewerCommands.Outline))
+    tree.load.task.wait()
+    host.pump()
+    Swag.require(tree.failure.kind == .None and tree.rows.count == 9)
+
+    let entries = ref tree.document.entries
+    let paths = ["source[0]", "source[0].url", "source[0].auth", "source[0].auth.user", "source[1]", "source[1].url",
+                 "source[1].mirror[0]", "source[1].mirror[0].url", "source[1].mirror[1]"]
+    for expected, index in paths
+    {
+        Swag.require(entries[index].path == expected, entries[index].path)
+    }
+
+    Swag.require(entries[1].parent == 0 and entries[2].parent == 0 and entries[5].parent == 4)
+    Swag.require(entries[6].parent == 4 and entries[8].parent == 4 and entries[8].element == 1)
+}
+
+// Multiline strings and dates keep their exact source spelling.
+#test
+{
+    const Source = "a = \"\"\"\r\nline \\\r\n   next \"quoted\" \"\"\"\"\r\nb = '''\nraw \\ text'''\nc = 1979-05-27T07:32:00.999-07:00\nd = 1979-05-27 07:32:00Z\ne = 2024-02-29\nf = 07:32:00\ng = [1979-05-27, '''x''']\n"
+    let path = Testing.tempFilePath("scope-toml-values-", ".toml")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllText(path, Source)
+    let document = expect TomlTree.Document.load(path)
+    Swag.require(document.entries.count == 7)
+    Swag.require(document.value(0) == "\"\"\"\r\nline \\\r\n   next \"quoted\" \"\"\"\"", document.value(0))
+    Swag.require(document.value(1) == "'''\nraw \\ text'''")
+    Swag.require(document.value(2) == "1979-05-27T07:32:00.999-07:00" and document.value(3) == "1979-05-27 07:32:00Z")
+    Swag.require(document.value(4) == "2024-02-29" and document.value(5) == "07:32:00")
+    for index in 2 until 6
+    {
+        Swag.require(document.entries[index].kind == .DateTime)
+    }
+
+    Swag.require(document.entries[6].kind == .Array)
+
+    for sample in ["a = 2026-02-29", "a = 2026-13-01", "a = 24:00:00", "a = 07:32", "a = \"\"\"open", "a = '''x''''''",
+                   "a = []\n[[a]]", "[a.b]\n[[a]]", "[[a]]\n[a]", "[[a.b]]\n[a]\nb.c = 1", "[[a]]\nx = 1\nx = 2"]
+    {
+        discard expect File.writeAllText(path, sample)
+        var error: Swag.Error
+        discard catch TomlTree.Document.load(path) into error
+        Swag.require(error.value() is Errors.InvalidFormatError, sample)
+    }
+}
+
 // An empty document has no entries. Dotted paths distinguish bare and quoted separators and
 // reject overlapping assignments.
 #test
@@ -97,7 +160,7 @@ using Core, Gui, Viewers
     Swag.require(document.value(3) == "\"v\\u0031\"")
 
     for sample in ["a = true\n\"a\" = false", "a.b = 1\na = 2", "a = 1\n[a.b]\nx = true",
-                   "time = 2026-12-11T12:00:00Z", "text = \"\"\"line\n\"\"\"", "value = -9223372036854775809",
+                   "value = -9223372036854775809",
                    "value = [1 2]", "value = { a = 1, }", "value = [1,", "value = \"\\uD800\""]
     {
         discard expect File.writeAllText(path, sample)

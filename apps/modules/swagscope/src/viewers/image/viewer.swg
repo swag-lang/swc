@@ -1481,6 +1481,7 @@ impl Panel
         entries.add(lens.cmd_ZoomOut, .ZoomOut, func|view = me|() { view.imageView.zoomOut() }, disabled: not .imageView.canZoomOut(), defaultKey: {modifiers: .Control, key: .OemMinus}, bindId: "scope.image.zoomOut")
         entries.addZoom(.Reset, .zoomPercent(), func|view = me|() { view.imageView.actualSize() })
         .describePanActions(entries)
+        .describeProbe(entries)
         .describeInspection(entries)
         if .imageView.movie.frameCount > 1
         {
@@ -1721,6 +1722,18 @@ private impl IWnd for Panel
                 evt.accepted = false
             }
 
+        case .Left where evt.modifiers == .Control:
+            .sendCommandEvent("scope.image.probeLeft")
+
+        case .Right where evt.modifiers == .Control:
+            .sendCommandEvent("scope.image.probeRight")
+
+        case .Up where evt.modifiers == .Control:
+            .sendCommandEvent("scope.image.probeUp")
+
+        case .Down where evt.modifiers == .Control:
+            .sendCommandEvent("scope.image.probeDown")
+
         case .Left where evt.modifiers == .Shift:
             .sendCommandEvent("scope.image.panLeft")
 
@@ -1771,6 +1784,9 @@ private impl IWnd for Panel
 
         case .C where evt.modifiers == (Input.KeyModifiers.Control | .Shift):
             .sendCommandEvent("scope.image.copyColor")
+
+        case .C where evt.modifiers == (Input.KeyModifiers.Alt | .Shift):
+            .sendCommandEvent(PictureCommands.CopyProbe)
 
         case .Space where .imageView.movie.isAnimated() and .imageView.movie.frameCount > 1:
             .sendCommandEvent("scope.image.playPause")
@@ -2164,10 +2180,16 @@ private impl Panel
             return result
         }
 
-        result    = Format.toString(texts().ui_ProbePixel, pixel.x, pixel.y)
-        .probed   = {cast(f32, pixel.x), cast(f32, pixel.y)}
-        .hasProbe = true
-        let sample = .imageView.pictureColor(pixel.x, pixel.y)
+        return .pixelReading(pixel.x, pixel.y)
+    }
+
+    // Reads the pixel at (`x`, `y`) and makes it the probed one.
+    mtd pixelReading(x, y: s32)->String
+    {
+        var result = Format.toString(texts().ui_ProbePixel, x, y)
+        .probed    = {cast(f32, x), cast(f32, y)}
+        .hasProbe  = true
+        let sample = .imageView.pictureColor(x, y)
         if sample.found
         {
             let color = sample.color
@@ -2276,8 +2298,13 @@ private impl Panel
     // and the slot fades in once as the pointer reaches the picture and out once as it leaves.
     mtd showProbe(local: Math.Point)
     {
-        let probe = .probeText(local)
-        if probe.isEmpty()
+        .showProbeReading(.probeText(local))
+    }
+
+    // Writes a reading in the probe slot, or lets the slot fall silent when it is empty.
+    mtd showProbeReading(probe: string)
+    {
+        if probe.count == 0
         {
             .hideProbe()
             return

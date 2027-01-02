@@ -258,7 +258,8 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let device = openTestDevice()
     defer closeTestDevice(device)
 
-    let scene  = cubeGrid(16, 16)
+    let scene = cubeGrid(16, 16)
+    Gpu.Diagnostics.setParallelEncodingThreshold(device, Swag.U64.Max)
     let serial = steadyFrame(device, scene)
     Swag.require(serial.parallelLists == 0)
     Gpu.Diagnostics.setParallelEncodingThreshold(device, 0)

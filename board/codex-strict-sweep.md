@@ -1,3 +1,3 @@
-updated: 20270102T073107Z
-doing: Prompt 3: probe nested text field conversions under strict safety
-files: tests/native/aggregates/struct_literal_nested_field_conversion.swg; backlog/design.safety.md
+updated: 20270102T073148Z
+doing: Prompt 3: migrate root aggregate array default tests under strict safety
+files: tests/native/aggregates/struct_array_sparse_default.swg; backlog/design.safety.md

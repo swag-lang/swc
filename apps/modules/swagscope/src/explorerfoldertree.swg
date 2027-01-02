@@ -2442,8 +2442,7 @@ impl IWnd for ExplorerFolderTree
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .cancelForRetirement()
-        .roots.wait()
-        .roots.executor.close()
+        .roots.close()
         .disks.clear()
     }
 }

@@ -12,9 +12,9 @@ using Core
 // jump on f
 // ```
 //
-// The tests of the sums, the differences and the products of 32 and 64 bits are written without the flags, with
-// operations that every target has. An unsigned 8-bit or 16-bit sum or difference can use its carry too. This finds the tests
-// again in front of a jump, once nothing else changes the instructions.
+// The tests of sums, differences and products are written without the flags, with operations that every target has.
+// Narrow sums and differences can use their carry or overflow flags too. This finds the tests again in front of a jump,
+// once nothing else changes the instructions.
 // The operation gets the form `Checked`, which keeps it from being written as an address. The comparison gets the
 // form `Carry` or `Overflow`, and only reads the result so that the operation stays.
 struct OverflowFlags
@@ -80,12 +80,6 @@ impl OverflowFlags
 
             .first = block.first
             .count = 0
-            if compare.type == .I8 or compare.type == .I16
-            {
-                discard .testSum(compare, last.c, block.end - 1)
-                continue
-            }
-
             if .testSum(compare, last.c, block.end - 1)
             {
                 continue
@@ -93,6 +87,11 @@ impl OverflowFlags
 
             .count = 0
             if .testSigns(compare, block.end - 1)
+            {
+                continue
+            }
+
+            if compare.type == .I8 or compare.type == .I16
             {
                 continue
             }

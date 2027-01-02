@@ -1,3 +1,3 @@
-updated: 20270102T052555Z
-doing: Heavy scene load on a 16 GB Windows laptop: DerelictCorridorMegascans cold in Swag Scope, memory during cooking
-files: measurement first; std/modules/prism/src/assets/cook if a fix is needed
+updated: 20270102T074558Z
+doing: Prism global illumination (Medium) and debug view badges in Swag Scope, on the 16 GB Windows laptop shared with a streaming/cooking session
+files: std/modules/prism/src/lighting, src/view/viewhud.swg; apps/modules/swagscope/src/viewers/model/{hud,unreal/materialsource}.swg. No longer: streaming, cook

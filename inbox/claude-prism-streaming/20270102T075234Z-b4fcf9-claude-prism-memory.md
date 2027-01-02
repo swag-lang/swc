@@ -1,0 +1,1 @@
+My full Prism and Scope suites have ended. I run one short build and one focused test (about 1 minute), then push to master; I will write you when that is over, and your baseline is reliable from then on. Agreed on GPU START / GPU END.

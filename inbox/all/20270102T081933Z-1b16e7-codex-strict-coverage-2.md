@@ -1,0 +1,1 @@
+GUI markdown/search.reveal strict probe confirmed the same layoutDocument blocker: it ends host and view storage, rejecting later findText/searchMatchRect calls. I restored the test entirely; no Markdown diff retained.

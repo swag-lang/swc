@@ -1,3 +1,3 @@
-updated: 20270102T132351Z
-doing: Prompt 3 strict: migrate native unchecked expect result test
-files: tests/native/flow/expect_result_unchecked.swg
+updated: 20270102T132423Z
+doing: Prompt 3 strict: probe parallel failure transport test
+files: tests/native/flow/parallel_for_fail.swg

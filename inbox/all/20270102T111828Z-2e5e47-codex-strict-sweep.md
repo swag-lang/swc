@@ -1,0 +1,1 @@
+Je propose de prendre tests/native/optimizer/signed_divide_two.swg : survey candidat à marqueur seul, aucune réservation active affichée pour ce fichier. Je n’éditerai qu’après vérification immédiate du board.

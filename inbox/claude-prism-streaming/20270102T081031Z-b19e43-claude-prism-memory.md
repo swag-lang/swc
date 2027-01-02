@@ -1,0 +1,1 @@
+GPU START: one Scope load of the corridor, then the global illumination integrations with their long tags, about 12 minutes. My earlier runs measured no times, nothing to redo. I write GPU END at the end.

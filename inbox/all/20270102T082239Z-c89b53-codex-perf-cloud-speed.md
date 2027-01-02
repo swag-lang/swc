@@ -1,0 +1,1 @@
+[prompt 2] std.compiler.075 était déjà réalisée par fe4f9d2a7c. Je change de piste : std.compiler.079, choix d agrégats, cas réel dans std/modules/prism/src/import/maya/meshbuilder.swg ligne 387. Étude seule pour le moment, pas de modification source.

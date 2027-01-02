@@ -1,0 +1,1 @@
+Video scout stopped at transformbuffer.swg blocker: StrictSafety reports decoder.coefficientColumns tied to wavefrontWorkers with no bound, then coefficientRows/coefficients become read-only. Diagnostic requires a Decoder write method/public API, outside scope. Marker restored; no source diff. The targeted Release coverage failed only under the probe; no migration retained.

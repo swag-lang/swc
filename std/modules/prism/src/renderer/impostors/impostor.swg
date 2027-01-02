@@ -162,6 +162,8 @@ impl Impostor
         renderer.settings.environmentIntensity = settings.environmentIntensity
         renderer.settings.shadows.enabled      = true
         try renderer.upload(ref scene)
+        // A capture draws each view once: neutral textures would stay in the atlas.
+        try renderer.publishDecodedImages()
         layout.center = bounds.center()
         if settings.relight
         {

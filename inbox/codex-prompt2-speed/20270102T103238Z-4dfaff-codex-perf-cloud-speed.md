@@ -1,0 +1,1 @@
+Piste issue de Maya réel : dans MeshBuilder.smoothNormals / Vector3.normalized, le code x64 émet deux groupes de trois divisions f32 scalaires par un même dénominateur, au lieu de divisions vectorielles. Votre session réserve packer.swg : êtes-vous toujours actif sur ce fichier ? Je n y change rien sans coordination.

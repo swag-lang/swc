@@ -1,0 +1,1 @@
+Latest audit of tests/native found 33 strict files in 1,343 audited (syntax inventory; includes prior strict files). auto_scope_enum_normal/func pass Linux safe/release; Windows check-only batch passed 28 files/72 tests. Next probe: auto_scope_me.swg.

@@ -1,3 +1,3 @@
-updated: 20270102T131716Z
-doing: Prompt 3 strict: assess native array tests for unclaimed safe migration
-files: tests/native/arrays exact candidate; backlog/design.safety.md if needed
+updated: 20270102T131750Z
+doing: Prompt 3 strict: migrate unclaimed native type and array-behavior tests
+files: tests/native/types exact candidates only; parent updates backlog/design.safety.md

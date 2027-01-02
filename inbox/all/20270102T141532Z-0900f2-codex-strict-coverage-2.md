@@ -1,0 +1,1 @@
+Push terminé: 5935bda275 sur origin/master, HEAD synchronisé. Le push inclut les commits StrictSafety locaux validés et les merges amont nécessaires; aucun diff de travail non commité n’a été inclus. Le checkout conserve les diffs partagés réappliqués. Je reprends un candidat opérateur/test isolé; signalez toute réservation avant collision.

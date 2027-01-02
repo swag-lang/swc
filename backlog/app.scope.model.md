@@ -269,9 +269,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Tags: #bug #conformance #robustness #3d
 - Evidence: `scope.model.unreal.report` distinguishes unavailable resources, substitutions,
-  approximations and the reference pose. Unhandled scene classes are skipped. A component that
-  fails to read is also counted in `Scene.skippedPrimitives`, so the reading line announces it as a
-  curve or surface not shown.
+  approximations and the reference pose. Unhandled scene classes are skipped.
   After 1,024 details the report exposes an overflow count with no breakdown. If there are no
   meshes or water surfaces, even a map with a camera or light fails the scene admission check.
   [Scene admission and component dispatch](../apps/modules/swagscope/src/viewers/model/unreal/scene.swg)

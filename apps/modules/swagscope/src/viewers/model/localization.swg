@@ -14,6 +14,7 @@ struct Texts
     ui_PointCount:                 string = "% points"                            // Points drawn beside the triangles: their count.
     ui_LineCount:                  string = "% lines"                             // Line segments drawn beside the triangles: their count.
     ui_SkippedPrimitives:          string = "% curves and surfaces not shown"     // What the file holds that the view cannot draw: their count.
+    ui_OmittedUnrealComponents:    string = "% Unreal components not shown"    // Components of the map that could not be placed.
     ui_MissingUnrealMeshes:        string = "% unresolved Unreal mesh references"
     ui_SubstituteUnrealMeshes:     string = "% Unreal mesh references with substitute geometry"
     ui_MissingUnrealMaterials:    string = "% unresolved Unreal material or texture references"

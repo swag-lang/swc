@@ -681,6 +681,7 @@ private struct LoadedModel
     substituteUnrealMeshes:     u32
     missingUnrealMaterials:     u32
     approximateUnrealMaterials: u32
+    omittedUnrealComponents:    u32
     unrealReport:               Unreal.ImportReport
     unrealSkyAppearance:        Unreal.SkyAppearance
     unrealFog:                  bool
@@ -707,6 +708,7 @@ private impl LoadedModel
         .substituteUnrealMeshes     = unreal.substituteMeshes
         .missingUnrealMaterials     = unreal.missingMaterials
         .approximateUnrealMaterials = unreal.approximateMaterials
+        .omittedUnrealComponents    = unreal.omittedComponents
         .unrealReport               = #move unreal.report
         .unrealSkyAppearance        = unreal.skyAppearance
         .unrealColorGrade           = #move unreal.colorGrade
@@ -884,6 +886,7 @@ struct ModelView
     substituteUnrealMeshes:     u32
     missingUnrealMaterials:     u32
     approximateUnrealMaterials: u32
+    omittedUnrealComponents:    u32     // Unreal components the import could not place.
     unrealReport:               Unreal.ImportReport
     unrealSkyAppearance:        Unreal.SkyAppearance
     unrealFog:                  bool
@@ -1209,6 +1212,7 @@ impl ModelView
         .substituteUnrealMeshes     = model.substituteUnrealMeshes
         .missingUnrealMaterials     = model.missingUnrealMaterials
         .approximateUnrealMaterials = model.approximateUnrealMaterials
+        .omittedUnrealComponents    = model.omittedUnrealComponents
         .unrealReport               = #move model.unrealReport
         .unrealSkyAppearance        = model.unrealSkyAppearance
         .unrealFog                  = model.unrealFog
@@ -1297,9 +1301,10 @@ impl ModelView
     mtd identity()->String
     {
         var result = Format.toString(texts().ui_Identity, shortCount(.triangleCount), shortCount(.meshCount), shortCount(.nodeCount))
-        let parts: [6] struct {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
+        let parts: [7] struct {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
                                                      {.lineCount, texts().ui_LineCount},
                                                      {.skippedCount, texts().ui_SkippedPrimitives},
+                                                     {.omittedUnrealComponents, texts().ui_OmittedUnrealComponents},
                                                      {.missingUnrealMeshes, texts().ui_MissingUnrealMeshes},
                                                      {.substituteUnrealMeshes, texts().ui_SubstituteUnrealMeshes},
                                                      {.missingUnrealMaterials, texts().ui_MissingUnrealMaterials}]

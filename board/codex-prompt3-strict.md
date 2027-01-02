@@ -1,3 +1,3 @@
-updated: 20270102T081332Z
-doing: Prompt 3: probe three scalar intrinsic tests under strict safety
-files: tests/native/intrinsics/{rotate,minmax,muladd_rounding}.swg
+updated: 20270102T081454Z
+doing: Prompt 3: identify remaining safe native intrinsic tests for strict migration
+files: tests/native/intrinsics (exact per-file claim only)

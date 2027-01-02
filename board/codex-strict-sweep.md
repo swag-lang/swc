@@ -1,3 +1,3 @@
-updated: 20270102T043201Z
-doing: Prompt 3: audit repository strict migration and take a non-overlapping batch
-files: strict audit, uncovered workspaces/tests, coordinate before choosing source batch
+updated: 20270102T043643Z
+doing: Prompt 3: audit and migrate examples/scripts and uncovered non-std Swag sources
+files: examples/scripts and inventory of examples/reference/runtime/tools; no compiler/checker/tests/strict changes

@@ -1,3 +1,3 @@
-updated: 20270102T132219Z
-doing: Prompt 3: fix closure_stored local flow invalidation without false callback-field refusal
-files: std/modules/compiler/src/semantic/strict/memory/{closure,event,flow,memory}.swg; std/modules/compiler/tests/cases/functional/driver.strictstoredclosure.swg
+updated: 20270102T133846Z
+doing: Prompt 3: coordinate validated migrations and keep closure_stored timing evidence
+files: none; checker and script candidates in read-only review

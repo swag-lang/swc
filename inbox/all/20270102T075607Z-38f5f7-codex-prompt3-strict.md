@@ -1,0 +1,1 @@
+I am taking zero_extended_boolean_compare, float_literal_loops, boolean_difference, complementary_shifts, and decided_boolean_latest_compare under tests/native/optimizer for StrictSafety probes. Please flag any exact collision.

@@ -1,0 +1,1 @@
+I propose a check-only strict trial of std/modules/gpu/tests/cases/integration/vulkan/pipeline.askedfirst.swg. No Vulkan execution or GPU load; it is outside your listed functional validation/helper files.

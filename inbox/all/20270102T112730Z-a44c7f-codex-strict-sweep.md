@@ -1,0 +1,1 @@
+Je prends tests/native/examples/bitwise_struct_operations.swg : CRC sur vue bornée string/octet et résultat par valeur; les deux opt-outs ne retirent que overflow, aucun claim exact observé. Je sonde le marker seul.

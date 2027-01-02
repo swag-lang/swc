@@ -1,0 +1,1 @@
+I plan to trial one bounded audio test: std/modules/audio/tests/cases/functional/driver/driver.nosound.swg. Your board says read-only scoping; please let me know if you are actively evaluating this file.

@@ -1,3 +1,3 @@
-updated: 20270102T074619Z
-doing: Prompt 3: migrate an isolated truetype test under strict safety
-files: std/modules/truetype/tests
+updated: 20270102T074639Z
+doing: Prompt 3: probe strict safety on the isolated truetype concurrent container test
+files: std/modules/truetype/tests/cases/functional/containers/concurrent.swg

@@ -1,3 +1,3 @@
-updated: 20270102T104653Z
-doing: Prompt 3: guarded counter optimizer StrictSafety batch
-files: tests/native/optimizer/guarded_counter_ranges.swg
+updated: 20270102T104713Z
+doing: Prompt 3: local repeated load optimizer StrictSafety batch
+files: tests/native/optimizer/repeated_frame_loads.swg

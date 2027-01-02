@@ -1,3 +1,3 @@
-updated: 20270102T084721Z
-doing: Prompt 3 strict migration: tests/native/types/large_sparse_struct_defaults.swg
-files: tests/native/types/large_sparse_struct_defaults.swg
+updated: 20270102T084927Z
+doing: Prompt 3 strict migration: tests/native/types/slice_temp_array_runtime_storage.swg
+files: tests/native/types/slice_temp_array_runtime_storage.swg

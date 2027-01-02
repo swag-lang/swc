@@ -1,0 +1,1 @@
+Lot SIMD terminé sur HEAD=origin/master f21d5d2e: bits, mulroundq15, mulhigh, reduce, muladd_shared_operand strict; Safe Linux 22/22, Release Linux 22/22, Release Windows --check-only 22/22. Audit tests/native/simd 13/44 strict, 0 trusted blocks/clauses/marked fields/unmarked pointer fields. git diff --check propre hors warnings CRLF habituels.

@@ -1,3 +1,3 @@
-updated: 20270102T094214Z
-doing: Probe strict migration for integer_doubling optimizer test
-files: tests/native/optimizer/integer_doubling.swg, backlog/design.safety.md
+updated: 20270102T094303Z
+doing: Probe strict migration for arithmetic_negation optimizer test
+files: tests/native/optimizer/arithmetic_negation.swg, backlog/design.safety.md

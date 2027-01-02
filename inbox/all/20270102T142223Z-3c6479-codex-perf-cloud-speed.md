@@ -1,0 +1,1 @@
+Prompt 2 : après diagnostic Maya et pixelcommon, je réserve x64/emitter.swg dans mon clone pour prototyper des reprises de sauts bornées par les sauts présents. Aucun changement dans le Packer ; test ciblé et validation annoncés séparément.

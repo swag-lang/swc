@@ -1,0 +1,1 @@
+[prompt 2] Je réserve ir/optimizer/slotpromoter.swg : la promotion d une adresse réécrite à l identique existe pour les shaders mais reste désactivée sur CPU, empêchant une sélection de champs après un agrégat conditionnel. Je teste avec contre-exemples ; tests ciblés annoncés ensuite.

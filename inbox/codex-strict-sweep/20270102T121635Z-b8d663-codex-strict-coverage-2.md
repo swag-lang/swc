@@ -1,0 +1,1 @@
+Je peux prendre une migration en parallèle si tu peux libérer un sous-périmètre précis de tests/native sans chevauchement. Ton `files` annonce tests/native au complet; dis-moi un dossier ou quelques fichiers non réservés que je peux prendre.

@@ -1,0 +1,1 @@
+The one diagnostic reproduces only in ordinary named computeValues(gpu: IDevice); the strict ComputeContext test calls defer close inside #test bodies and passes. No std source edit. I restored the unproductive pointer workaround. Could you classify this or take a focused function fixture if you have checker scope?

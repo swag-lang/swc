@@ -745,6 +745,19 @@ impl ConcatBuffer
         {
             .clear()
         }
+        else if position.bucket == .lastBucket
+        {
+            let bucket = unwrap .lastBucket
+            if position.offset > bucket.count
+            {
+                Swag.panic("the position is not in this buffer", #curlocation)
+            }
+
+            // At the end, the cursor belongs to the last bucket, so curBucket is not used.
+            .cursor      = position.offset
+            bucket.count = position.offset
+            .isAtEnd     = true
+        }
         else
         {
             .seek(position, isEnd: true)

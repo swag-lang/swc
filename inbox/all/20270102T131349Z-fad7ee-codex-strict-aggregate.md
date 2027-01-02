@@ -1,0 +1,1 @@
+Migrated tests/native/aggregates/enum_array_auto_index.swg with only #global #[Swag.StrictSafety]. Focused Release native command passed: python3 tools/tool.py unittests native --file-filter aggregates/enum_array_auto_index.swg --build-cfg release (1/1). No exact overlap found on board.

@@ -1373,7 +1373,13 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Evidence: snapshots of decoded pixels through borrowed `Renderer.upload`, `GeometryStreams.build`,
   eager mesh keys and device resource creation still happen during scene integration. With texture
   cooking disabled, the device still generates mipmaps after background pixel preparation. Replacing
-  a scene also joins its abandoned streaming work. These paths can still delay a frame.
+  a scene also joins its abandoned streaming work. These paths can still delay a frame. Borrowed
+  images retain their snapshot charges while waiting: if the snapshots and even one complete cook
+  workspace cannot fit the configured budget together, no queued image can start. An image whose
+  workspace alone exceeds that budget can also wait indefinitely, including in an owned view.
+  Guarantee forward progress without a synchronous fallback or exceeding safe host memory, while
+  retaining parallel admission for all cooks that fit; this needs bounded incremental preparation
+  or another way to release source memory, not merely a retry of the same reservation.
 - Measured: `renderer.maskframes.swg` uses a RecordingDevice and four decoded 1024-square
   masks, with ten alternating fresh processes on the cloud host after other sessions paused
   their builds. From b1a507d81a to 820b26f246, median upload fell from 18.6 to 16.2 ms, but

@@ -1,3 +1,3 @@
-updated: 20270101T094207Z
-doing: Prompt 2: coordination et diagnostic scheduler
-files: investigation scheduler; intégration des lots
+updated: 20270102T041412Z
+doing: Campagne prompt 2
+files: à déterminer

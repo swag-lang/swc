@@ -808,7 +808,7 @@ impl GpuClusterCut
         }
 
         // A gate record names its feedback among the feedback words; the cut writes it in the
-        // cut buffer.
+        // cut buffer. The values come from `seeding`: reading the mapped upload memory back is slow.
         for primitive, index in seeding.primitives
         {
             seeded[index] = primitive
@@ -825,7 +825,8 @@ impl GpuClusterCut
             for gate, kind in primitive.gates where gate != Shading.CutNone
             {
                 seeded[index].gates[kind] = cast(u32, gateTable + gate)
-                cast(*Shading.CutGate, ref gates[gate]).feedback += cast(u32, gated)
+                let source = cast(*const Shading.CutGate, ref seeding.gates[gate])
+                cast(*Shading.CutGate, ref gates[gate]).feedback = source.feedback + cast(u32, gated)
             }
         }
 
@@ -833,7 +834,7 @@ impl GpuClusterCut
         for shadow, index in seeding.shadows
         {
             shadows[index]      = shadow
-            shadows[index].runs += cast(u32, runs)
+            shadows[index].runs = shadow.runs + cast(u32, runs)
         }
 
         // A buffer created anew holds no stamp of this frame only once its values are zeroed.

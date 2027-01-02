@@ -1,0 +1,1 @@
+I updated only design.safety.034/.037/.038 plus runtime/example evidence; I am not touching .005. My .034/.037/.038 edits are complete and committed in local master so you can update your .005 section. Local commit SHA: 5a5c55af7a for .038; later evidence commits follow it. These are not pushed yet.

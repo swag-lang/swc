@@ -38,7 +38,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Tags: #feature #memory #ui #rendering #audio
 - Evidence: **Inspect Waveform Range** accepts start and end source times, reports the visible
   bounds and span, and applies the same window to the combined or separate stereo envelopes.
-  The window stays fixed during playback. Narrow mono or stereo little-endian PCM16 and PCM24
+  The window stays fixed during playback. Narrow mono or stereo PCM16 and PCM24 (either byte order, WAV, AIFF or CAF)
   ranges show signed samples at source precision from one background-decoded window of at most
   1,024 frames when the viewport has room for them. The wider overview uses the 4,096-column peak
   cache. The 64-frame view of the original VSCO snare at 44.1 kHz shows the same changes of sign
@@ -55,17 +55,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   the negative excursion at frame 59 in Scope and Audacity. FFmpeg and the WAV bytes agree on
   the source value −1,521,099.
   [Published PCM24 WAV](https://raw.githubusercontent.com/zs-sz/MFB-Tanzbar-Sample-Pack-For-Elektron-Digitakt/a2291787bd8add49c0fcf6bc875059d903eb2dd7/samples/bd1/bd1_B.wav)
-  For the published Processing Sound sampler AIFF, Scope still shows a symmetric peak envelope
-  over the first 64 mono big-endian PCM16 frames. Audacity shows separate signed samples. FFmpeg
-  and the AIFF bytes agree on the extrema −12,417 at frame 22 and +13,522 at frame 41.
-  [Published PCM16 AIFF](https://raw.githubusercontent.com/processing/processing-sound/26e6146c3a3f4f3dc266322f14016bf4b14c369b/examples/Soundfile/Sampler/data/2.aif)
-  The published `Big Brute Blues#24.aif` take from Takahiro Horikawa's GarageBand project
-  confirms the same gap for big-endian PCM24. For frames [269,504, 269,568), Scope draws a
-  symmetric envelope and Audacity shows signed stems. FFmpeg matches the 64 original PCM24
-  samples, with −4,167,883 at frame 269,564 and +5,172,248 at frame 269,506.
-  [Published PCM24 AIFF](https://raw.githubusercontent.com/thorikawa/futatsuno_sekai-music/34db78cc43e494329c4d21c99e6ba89df3f32e87/2worlds.band/Media/Audio%20Files/Big%20Brute%20Blues%2324.aif)
 - Next: add multiresolution min/max/RMS waveform tiles, a bounded cache and panning. Extend the
-  signed-sample view to big-endian PCM16 and PCM24, then to indexed decoders where practical.
+  signed-sample view to indexed decoders where practical.
 - Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
   synchronized, sample and frame jumps work, detail refines asynchronously, and memory is
   independent of recording duration.
@@ -172,10 +163,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   [Coin recording](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/fugue-state-audio/found-sounds/coinshake2.wav)
   · [Guitar recording](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/fugue-state-audio/guitar-fx/a-dive1.wav)
   · [Tom sample](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/fugue-state-audio/drums/toms/synthkit-lotom.wav)
-  The first published Untrusted copy of Skizofonik's *System* has a 128-byte ID3v1 trailer
-  without an ID3v2 header. FFprobe and MediaInfo show `System`, `Skizofonik`, `Demo`, `2006`
-  and `Electronic`. Scope opens the audio and falls back to its filename.
-  [Published MP3](https://raw.githubusercontent.com/AlexNisnevich/untrusted/4adec80b325e2c4a6c828a39c8cc7bfa29b7aa04/music/Skizofonik_System.mp3)
+  An MP3 ID3v1 trailer fills the title, artist, album, year and track its ID3v2 tag leaves empty;
+  its genre and comment are not read, and the fields do not say which tag gave them.
   BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
   original ID3v2 frames, the FLAC vendor string, MP4 tags, codec profile, container,
   trim and interpreted ReplayGain/R128 facts.
@@ -185,8 +174,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.
-- Next: read the bounded ID3v1 trailer as a fallback for missing ID3v2 fields and identify its
-  source. Expose bounded RIFF `LIST/INFO` fields and BWF coding history using their original
+- Next: identify the source of fields taken from the ID3v1 trailer. Expose bounded RIFF `LIST/INFO` fields and BWF coding history using their original
   keys and provenance. Extend original-field inspection to ID3v2, then add AAC-in-M4A metadata
   alongside app.scope.viewers.009 and keep stream facts separate from descriptive tags.
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded

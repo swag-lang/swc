@@ -352,7 +352,7 @@ func requireSurfaceTones(image: *const Pixel.Image)
                     let delta = Math.max(Math.abs(cast(s32, a.r) - b.r), Math.abs(cast(s32, a.g) - b.g), Math.abs(cast(s32, a.b) - b.b))
                     largest = Math.max(largest, delta)
                     total += delta
-                    tones = tones * 31 + a.r + a.g + a.b
+                    tones = tones *#wrap 31 +#wrap a.r +#wrap a.g +#wrap a.b
                 }
             }
             let pixels = cast(s32, original.width * original.height)

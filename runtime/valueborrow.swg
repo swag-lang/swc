@@ -218,10 +218,21 @@ private func valueBorrowIsPaged(start, last: u64)->bool
 
 // Marks or clears the blocks of a borrow for which 'valueBorrowIsPaged' holds, under the lock of its shard.
 #[Swag.Inline]
-private func valueBorrowMark(start, last, delta: u64)
+private func valueBorrowMark(extent: *ValueBorrowExtent, start, last, delta: u64)
 {
-    let extent = valueBorrowExtent()
-    for var block = (start >> ValueBorrowBlockShift) - #wrap 1_u64; block <= last >> ValueBorrowBlockShift; block += 1_u64
+    let first  = start >> ValueBorrowBlockShift
+    let final  = last >> ValueBorrowBlockShift
+    if first == final
+    {
+        // A paged range cannot start in block zero: its wrapped predecessor is outside its small page span.
+        let before = ref extent.blocks[valueBorrowBlockCell(first - #wrap 1_u64)]
+        let own    = ref extent.blocks[valueBorrowBlockCell(first)]
+        Swag.atomicStore(before, Swag.atomicLoad(before) + #wrap delta)
+        Swag.atomicStore(own, Swag.atomicLoad(own) + #wrap delta)
+        return
+    }
+
+    for var block = first - #wrap 1_u64; block <= final; block += 1_u64
     {
         let cell = ref extent.blocks[valueBorrowBlockCell(block)]
         Swag.atomicStore(cell, Swag.atomicLoad(cell) + #wrap delta)
@@ -312,7 +323,7 @@ func __valueBorrowEnter(storage: *void, address: *void, size: u64, location: *co
     valueBorrowLock(ref shard.lock)
     if isPaged
     {
-        valueBorrowMark(start, last, 1)
+        valueBorrowMark(valueBorrowExtent(), start, last, 1)
     }
 
     let low  = Swag.atomicLoad(ref shard.low)
@@ -358,7 +369,7 @@ func __valueBorrowLeave(storage: *void)
     valueBorrowUnlink(shard, record)
     if isPaged
     {
-        valueBorrowMark(start, last, ~0_u64)
+        valueBorrowMark(valueBorrowExtent(), start, last, ~0_u64)
     }
 
     Swag.atomicStore(ref shard.lock, 0)

@@ -64,3 +64,6 @@ cmd_MuteTrack    Couper la piste
 cmd_SoloTrack    Écouter la piste en solo
 cmd_HearAllTracks Écouter toutes les pistes
 cmd_FollowPlayback Suivre la lecture
+ui_UnmatchedNoteOffs Relâchements sans note
+ui_RetriggeredNotes Notes relancées
+ui_UnreleasedNotes Notes jamais relâchées

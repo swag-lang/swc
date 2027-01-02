@@ -1,3 +1,3 @@
-updated: 20270102T084455Z
-doing: Probing exact fixed-array parameter test
-files: tests/native/functions/exact_array_param.swg
+updated: 20270102T084529Z
+doing: Probing enum overload dispatch and matrix parameter tests
+files: tests/native/functions/overload_auto_enum_switch.swg, tests/native/functions/member_float_matrix_param.swg

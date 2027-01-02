@@ -1,0 +1,1 @@
+Nested float payload probe passed after marking Base.target as #[Swag.View]; safe and release 2 tests each. This field’s non-owning role is now explicit. I’m adding the candidate to Windows check-only batch.

@@ -1,6 +1,6 @@
 # graph/quality.high.meshshaders
-graph: 69 resources, 53 passes (53 live, 0 dropped)
-  transient: 23 resources, 23 placed, 1217024 bytes alone, peak 663040, taken 712960
+graph: 72 resources, 53 passes (53 live, 0 dropped)
+  transient: 24 resources, 24 placed, 1290752 bytes alone, peak 736768, taken 786688
 passes
   pass 0 "probe compute handoff" Barriers, queue Graphics, signals
     uses probe constants:ImportState, probe rays:ImportState, probe schedule:ImportState, probe irradiance:ImportState, probe distances:ImportState, probe data:ImportState, probe hits:ImportState, top level:ImportState
@@ -176,12 +176,12 @@ passes
     push constants 1, bytes 128, sizes 128
     P27: 1 dispatches
   pass 35 "screen probe interpolation" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, screen probe records:Sampled, screen probe irradiance:Sampled, adaptive final gather:StorageWrite
+    uses g-buffer:Sampled, g-buffer:DepthRead, screen probe records:Sampled, screen probe irradiance:Sampled, screen probe history:Sampled, adaptive final gather:StorageWrite, screen probe mirrored light:StorageWrite
     dispatches 1 (groups 144), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P28: 1 dispatches
   pass 36 "gather history" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, adaptive final gather:Sampled, signal guide:Sampled, gather history#2:Sampled, linear depth#2:Sampled, gather history length#2:Sampled, camera cut:Sampled, gather history:StorageWrite, gather history length:StorageWrite
+    uses g-buffer:Sampled, g-buffer:DepthRead, adaptive final gather:Sampled, signal guide:Sampled, screen probe mirrored light:Sampled, gather mirrored history:StorageWrite, gather mirrored history#2:Sampled, gather history#2:Sampled, linear depth#2:Sampled, gather history length#2:Sampled, camera cut:Sampled, gather history:StorageWrite, gather history length:StorageWrite
     dispatches 1 (groups 72), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P29: 1 dispatches
@@ -221,7 +221,7 @@ passes
     push constants 1, bytes 128, sizes 128
     P35: 1 dispatches
   pass 44 "forward" Graphics, queue Graphics, split 6
-    uses scene color:Sampled, occlusion depth pyramid:Sampled, g-buffer:Sampled, virtual shadow pool:Sampled, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, ambient occlusion history:Sampled, composed reflections:Sampled, gather history:Sampled, gather history length:Sampled, scene color:ColorTarget
+    uses scene color:Sampled, occlusion depth pyramid:Sampled, g-buffer:Sampled, virtual shadow pool:Sampled, probe irradiance:Sampled, probe distances:Sampled, probe data:StorageRead, ambient occlusion history:Sampled, composed reflections:Sampled, gather history:Sampled, gather history length:Sampled, gather mirrored history:Sampled, scene color:ColorTarget
     pass into scene color, keep color, keep depth
     draws 0 (indexed 0), instances 0, triangles 0, mesh groups 1
     push constants 1, bytes 96, sizes 96

@@ -5,19 +5,14 @@ Application integration for rendered and source Markdown. Engine work lives in
 
 Reference product: [Typora](https://support.typora.io/Markdown-Reference/). It is feature evidence for this viewer, not a code or runtime dependency.
 
-### app.scope.markdown.001 — The full Markdown outline reads the whole source and has no breadcrumb
+### app.scope.markdown.001 — The full Markdown outline has no breadcrumb
 
-- Tags: #feature #optim #memory #ui #markdown
+- Tags: #feature #ui #markdown
 - Evidence: `DocumentOutline` lists Markdown headings with depth and source offsets, marks the
   heading being read from the reader's first move on while it is open, and keeps the mark through
-  its filter. Choosing a heading records the place left in `Viewer.History`; Alt+arrows and the
-  lens return through `Markdown.View.revealBlock`. The headings are read only when the outline
-  first opens, but that worker still reads the complete source, and no breadcrumb names the
-  enclosing sections.
-- Next: build a bounded heading index instead of reading the whole file, then show the path of
-  enclosing headings for the marked one.
-- Done when: the outline of a very large document appears without retaining its whole source,
-  and the visible section's enclosing headings are readable beside it.
+  its filter. No breadcrumb names the enclosing sections.
+- Next: show the path of enclosing headings for the marked one.
+- Done when: the visible section's enclosing headings are readable beside it.
 - Related: std.gui.markdown.005, app.scope.viewers.003
 
 ### app.scope.markdown.002 — Markdown has no synchronized source and rendered split view

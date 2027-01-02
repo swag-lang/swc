@@ -296,7 +296,7 @@ impl VulkanDevice
             .pVertexAttributeDescriptions    = attributes.buffer
         }
 
-        var assembly = VkPipelineInputAssemblyStateCreateInfo{topology: .VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST}
+        var assembly = VkPipelineInputAssemblyStateCreateInfo{topology: pipeline.topology == .Points ? .VK_PRIMITIVE_TOPOLOGY_POINT_LIST : .VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST}
 
         // Clip depth runs from -1 to 1, as the projections of Prism produce it.
         var clipControl = VkPipelineViewportDepthClipControlCreateInfoEXT{negativeOneToOne: VK_TRUE}

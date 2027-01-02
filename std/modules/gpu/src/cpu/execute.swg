@@ -956,7 +956,7 @@ impl CpuEncoder
         var result: SoftGpu.RasterState
         with result
         {
-            .topology = .TriangleList
+            .topology = pipeline.topology == .Points ? SoftGpu.Raster.Topology.PointList : SoftGpu.Raster.Topology.TriangleList
             .cullMode = pipeline.cullMode == .Back ? SoftGpu.Raster.CullMode.Back : SoftGpu.Raster.CullMode.None
 
             // The Vulkan device draws with the opposite winding: the windings swap.

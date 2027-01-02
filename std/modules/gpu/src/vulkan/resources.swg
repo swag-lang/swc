@@ -428,6 +428,7 @@ struct VulkanPipeline
     slopeBias:        f32
     dynamicDepthBias: bool
     dynamicFrontFace: bool
+    topology:         PrimitiveTopology
 }
 
 impl VulkanPipeline
@@ -449,6 +450,7 @@ impl VulkanPipeline
         words.add(cast #bit (u32, .slopeBias))
         words.add(.dynamicDepthBias ? 1 : 0)
         words.add(.dynamicFrontFace ? 1 : 0)
+        words.add(cast(u32, .topology))
         for index in colors.count
         {
             words.add(cast(u32, colors.formats[index]))

@@ -560,6 +560,7 @@ internal impl Renderer
         if pass == .VisibilityResolve
         {
             desc.attributes        = []
+            desc.topology          = .Points
             desc.cullMode          = .None
             desc.depthTest         = false
             desc.depthWrite        = false
@@ -863,7 +864,7 @@ internal impl Renderer
     {
         return {shaders: {vertex: shaders.vertex.toString(), fragment: shaders.fragment.toString(), name: "visibility.light"},
                 attachments: {color: .Rgba16Float, samples: 1}, cullMode: .None,
-                depthTest: false, depthWrite: false, pushConstantBytes: #sizeof(Shading.VisibilityResolvePush)}
+                topology: .Points, depthTest: false, depthWrite: false, pushConstantBytes: #sizeof(Shading.VisibilityResolvePush)}
     }
 
     // Reports whether what every resolve of the visibility buffer shares is there: the classification of the pixels, and

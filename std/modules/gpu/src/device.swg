@@ -371,6 +371,13 @@ internal impl VertexFormat
     }
 }
 
+// What the vertices of a pipeline draw.
+enum PrimitiveTopology
+{
+    Triangles     // Three vertices for each triangle.
+    Points        // A square for each vertex, with the side that its stage gives: see [[Swag.Shader.PointSize]].
+}
+
 // Faces a pipeline discards.
 enum CullMode
 {
@@ -867,6 +874,8 @@ struct PipelineDesc
         pushConstantBytes: u32                                 // Size of the push constants, at most [[Gpu.DeviceFeatures.maxPushConstantBytes]]; zero for what the stages given as code read.
     }
 
+    // Primitives of a vertex stage; a mesh stage chooses its own. A square has no diagonal, whose pixels two triangles shade twice.
+    public topology:         PrimitiveTopology = .Triangles
     public dynamicDepthBias: bool     // Shadow passes supply the bias when recording.
     public dynamicFrontFace: bool     // Material draws select the winding when binding.
     public colorWriteMask:   ColorWriteMask = .All     // Channels written when `colorWrite` is enabled.

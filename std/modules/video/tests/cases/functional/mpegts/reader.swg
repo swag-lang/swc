@@ -211,6 +211,7 @@ func requireOpenError(bytes: *const Array!{u8}, message: string)
     var first  = expect Reader.open(path)
     Swag.require(first.programCount() == 2 and first.program(0).number == 10 and first.program(1).number == 20)
     Swag.require(first.program(0).soundTrackCount == 1 and first.program(1).soundTrackCount == 0)
+    Swag.require(first.programNumber() == 10)
     Swag.require(first.width() == 96 and first.frameCount() == 10 and first.audioTrackCount() == 1)
     Swag.require((unwrap first.audioTrack(0)).sampleEncoding() == .Mp3)
     var picture: PlanarFrame
@@ -222,6 +223,7 @@ func requireOpenError(bytes: *const Array!{u8}, message: string)
 
     var second = expect Reader.open(path, program: 20)
     Swag.require(second.width() == 64 and second.frameCount() == 10 and second.audioTrackCount() == 0)
+    Swag.require(second.programNumber() == 20)
     expect second.decodeFramePlanesInto(ref picture, 9)
 
     requireError(try Reader.open(path, program: 30), BadParameterError)

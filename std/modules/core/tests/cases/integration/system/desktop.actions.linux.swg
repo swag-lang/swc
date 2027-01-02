@@ -89,11 +89,32 @@ func writeDesktopRevealLauncher(path: string, ending: string)
     Swag.require(openedAbsolute)
     waitForDesktopCapture(capture.toString(), absolute.toString())
 
+    // A launcher that reports a failure after it started is seen without waiting for it.
+    for ending in ["exit 0", "exit 3"]
+    {
+        writeDesktopRevealLauncher(launcher.toString(), ending)
+        var launch = Env.launchFile(relative)
+        Threading.waitUntil("the launcher ends", func|ref launch|()->bool => launch.poll() != .Pending)
+        let expectedState = ending == "exit 0" ? Env.DesktopLaunchState.Succeeded : Env.DesktopLaunchState.Failed
+        Swag.require(launch.state == expectedState)
+        expect File.delete(capture)
+    }
+
+    writeDesktopRevealLauncher(launcher.toString(), "exec /bin/sleep 3")
+    var running = Env.launchFile(relative)
+    let stillRunning = running.poll() == .Pending
+    Swag.require(stillRunning)
+    let recording = capture.toString()
+    Threading.waitUntil("the launcher records its arguments", func|recording|()->bool => File.exists(recording))
+    expect File.delete(capture)
+
     // Executable lookup failure must be reported synchronously by both entry points.
     expect File.delete(launcher)
     let missingUrl    = Env.openUrl("https://example.test/")
     let missingFile   = Env.openFile(relative)
     let missingReveal = Env.showInFileExplorer(relative)
+    let missingLaunch = Env.launchFile(relative).state == .Failed
+    Swag.require(missingLaunch)
     Swag.require(not missingUrl and not missingFile and not missingReveal and not File.exists(capture))
 
     let revealLauncher = Path.combine(root, "gdbus")

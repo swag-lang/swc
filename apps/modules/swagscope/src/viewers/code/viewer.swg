@@ -269,6 +269,7 @@ struct Panel
     zoomPercent:       u32 = 100
     swagLexer:         RichEditLexerSwag
     codeLexer:         GenericLexer
+    lexer:             SeededLexer     // Gives either lexer the state of the lines before the window.
     language:          SourceLanguage
     swag:              bool
     languageName:      String
@@ -299,6 +300,14 @@ struct Panel
     windowLineCount:   Viewer.WindowLineCount
     services:          Viewer.HostServices
     failureReason:     String
+
+    // The state of the lexer where the window starts is read in the background, from the nearest
+    // state already known.
+    lexLoad:        Viewer.BackgroundLoad!{LexicalScan}
+    lexCheckpoints: Array!{LexicalCheckpoint}     // Sorted by offset, for the key below.
+    lexKey:         String                        // File version, language and decoder of the checkpoints.
+    scanKey:        String                        // Key of the scan in flight.
+    scanFrom:       LexicalCheckpoint             // Where that scan starts; left alone while it runs.
 
     // The whole file counted in the background for the information sheet, apart from the window
     // the editor streams.
@@ -544,10 +553,33 @@ impl Panel
         {
             let actual = Math.min(start + adjustment * unit, aligned)
             catch stream.seek(.Begin, actual) { return false }
-            let chunk = catch stream.readTextChunk(Viewer.ResidentWindowSize, encoding) { continue }
+            var chunk = catch stream.readTextChunk(Viewer.ResidentWindowSize, encoding) { continue }
             if Utf8.indexOf(chunk.toSlice(), 0_rune) != Swag.U64.Max
             {
                 return false
+            }
+
+            // The window starts on a line when one begins before the requested byte, so the
+            // lexer resumes between two lines. It is read again from there: a window short of
+            // its size would never ask for what follows it.
+            var first = actual
+            if actual > contentStart
+            {
+                let feed = Utf8.indexOf(chunk, '\n'_rune, 0)
+                if feed != Swag.U64.Max
+                {
+                    let skipped = Viewer.sourceByteCount(chunk[until feed + 1], encoding)
+                    if actual + skipped <= requested
+                    {
+                        first += skipped
+                        catch stream.seek(.Begin, first) { return false }
+                        chunk = catch stream.readTextChunk(Viewer.ResidentWindowSize, encoding) { return false }
+                        if Utf8.indexOf(chunk.toSlice(), 0_rune) != Swag.U64.Max
+                        {
+                            return false
+                        }
+                    }
+                }
             }
 
             let position = catch stream.position() { return false }
@@ -555,7 +587,7 @@ impl Panel
             var anchored: f32
             let keeps = encoding == .encoding and
                         .hasText and
-                        Viewer.anchoredWindowOffset(.editor, .wrapping, .residentText, .residentStart, .residentEnd, .residentOffsetY, chunk, actual, position, encoding, ref anchored)
+                        Viewer.anchoredWindowOffset(.editor, .wrapping, .residentText, .residentStart, .residentEnd, .residentOffsetY, chunk, first, position, encoding, ref anchored)
 
             .stopLoading()
             .pendingSeek   = false
@@ -570,7 +602,7 @@ impl Panel
 
             .encoding       = encoding
             .contentStart   = contentStart
-            .residentStart  = actual
+            .residentStart  = first
             .bytesRead      = position
             .residentEnd    = position
             .stream         = #move stream
@@ -579,7 +611,8 @@ impl Panel
             .delimiterKnown = false
             .virtualHeight  = previousHeight
             .residentText   = chunk
-            .editor.setText(chunk)
+            discard .requestLexicalState()
+            .editor.setText(.residentText)
             .numberWindow()
             .updateEstimatedHeight()
             if keeps
@@ -590,7 +623,7 @@ impl Panel
             if text.count or caret
             {
                 let length = matchLength == Swag.U64.Max ? Viewer.sourceByteCount(text, encoding) : matchLength
-                Viewer.highlightSourceMatch(.editor, chunk, requested - actual, length, encoding)
+                Viewer.highlightSourceMatch(.editor, .residentText, requested - first, length, encoding)
             }
 
             .scheduleMore()
@@ -598,6 +631,111 @@ impl Panel
         }
 
         return false
+    }
+
+    // Seeds the lexer for the window that starts at `residentStart`. Returns true when the state
+    // is known now; otherwise a scan reads it and the window is colored again when it arrives.
+    mtd requestLexicalState()->bool
+    {
+        .lexer.seeded = false
+        if .retiring or .residentStart <= .contentStart or (not .swag and .language == .PlainText)
+        {
+            return false
+        }
+
+        let key = Format.toString("%\n% % % %",
+                                  viewerFileIdentity(.fileName),
+                                  .swag,
+                                  .language,
+                                  .encoding,
+                                  .contentStart)
+        if key != .lexKey
+        {
+            .lexKey = key
+            .lexCheckpoints.clear()
+        }
+
+        var from = LexicalCheckpoint{offset: .contentStart}
+        for checkpoint in .lexCheckpoints where checkpoint.offset <= .residentStart
+        {
+            from = checkpoint
+        }
+
+        if from.offset == .residentStart
+        {
+            .lexer.seed   = from.line
+            .lexer.seeded = true
+            return true
+        }
+
+        // The scan in flight is for another window. It hands back what it read, then the
+        // window in force asks again.
+        if .lexLoad.started
+        {
+            .lexLoad.task.cancel()
+            return false
+        }
+
+        .scanKey  = key
+        .scanFrom = from
+        let language     = .language
+        let swag         = .swag
+        let encoding     = .encoding
+        let contentStart = .contentStart
+        let target       = .residentStart
+        .lexLoad.start(func|view = me, language, swag, encoding, contentStart, target|()->LexicalScan fail
+        {
+            return try scanLexicalState(view.fileName, language, swag, encoding, contentStart, view.scanFrom, target)
+        },
+                       me)
+        return false
+    }
+
+    // Records what a finished scan read, then colors the window with the state it found.
+    private mtd finishLexicalState()
+    {
+        var scan: LexicalScan
+        let stopped = .lexLoad.task.isCancelled()
+        let failure = .lexLoad.finish(ref scan)
+        if .scanKey == .lexKey
+        {
+            for checkpoint in scan.checkpoints
+            {
+                var at = 0_u64
+                while at < .lexCheckpoints.count and .lexCheckpoints[at].offset < checkpoint.offset
+                {
+                    at += 1
+                }
+
+                if at == .lexCheckpoints.count or .lexCheckpoints[at].offset != checkpoint.offset
+                {
+                    .lexCheckpoints.insertAt(at, checkpoint)
+                }
+            }
+        }
+
+        if .scanKey == .lexKey and scan.complete and scan.target == .residentStart
+        {
+            .lexer.seed   = scan.seed
+            .lexer.seeded = true
+            .colorAgain()
+        }
+        else if failure.isEmpty() and (stopped or .scanKey != .lexKey or scan.target != .residentStart)
+        {
+            if .requestLexicalState()
+            {
+                .colorAgain()
+            }
+        }
+    }
+
+    // Colors the resident window again, once the state before it changed.
+    private mtd colorAgain()
+    {
+        .editor.lexAll()
+        .lexed          = true
+        .delimiterKnown = false
+        .editor.invalidate()
     }
 
     // Uses whole-file numbering when the start can be counted within the scan budget.
@@ -793,6 +931,7 @@ impl Panel
         let iniStopped       = .iniStructure?.retire() orelse true
         let patchStopped     = .patchOutline?.retire() orelse true
         let symbolsStopped   = .symbolLoad.retire()
+        let lexStopped       = .lexLoad.retire()
         return lineCountStopped and
                jsonStopped and
                xmlStopped and
@@ -800,6 +939,7 @@ impl Panel
                iniStopped and
                patchStopped and
                symbolsStopped and
+               lexStopped and
                not .statisticsTask.isPending()
     }
 
@@ -1471,7 +1611,7 @@ impl Panel
             {
                 .swag         = true
                 .languageName = "Swag"
-                .editor.setLexer(ref .swagLexer)
+                .useLexer(ref .swagLexer)
                 return
             }
 
@@ -1480,7 +1620,7 @@ impl Panel
                 .language     = .PlainText
                 .languageName = displayName(.PlainText)
                 .codeLexer.configure(.PlainText)
-                .editor.setLexer(ref .codeLexer)
+                .useLexer(ref .codeLexer)
                 return
             }
 
@@ -1489,7 +1629,7 @@ impl Panel
                 .language     = language
                 .languageName = displayName(language)
                 .codeLexer.configure(language)
-                .editor.setLexer(ref .codeLexer)
+                .useLexer(ref .codeLexer)
                 return
             }
         }
@@ -1500,7 +1640,7 @@ impl Panel
             .swag             = true
             .languageName     = "Swag"
             .languageEvidence = Format.toString(texts().ui_ExtensionEvidence, extension)
-            .editor.setLexer(ref .swagLexer)
+            .useLexer(ref .swagLexer)
         }
         else
         {
@@ -1509,8 +1649,15 @@ impl Panel
             .languageName     = displayName(language)
             .languageEvidence = detectionEvidence(.fileName)
             .codeLexer.configure(language)
-            .editor.setLexer(ref .codeLexer)
+            .useLexer(ref .codeLexer)
         }
+    }
+
+    // Installs `lexer` behind the one that seeds the first line of the window.
+    private mtd useLexer(lexer: IRichEditLexer)
+    {
+        .lexer.inner = lexer
+        .editor.setLexer(ref .lexer)
     }
 
     // Colors the source as `language`, or as Swag with `swag`, whatever its name says, and colors
@@ -1523,20 +1670,18 @@ impl Panel
         {
             .languageName     = "Swag"
             .languageEvidence = "manual selection"
-            .editor.setLexer(ref .swagLexer)
+            .useLexer(ref .swagLexer)
         }
         else
         {
             .languageName     = displayName(language)
             .languageEvidence = "manual selection"
             .codeLexer.configure(language)
-            .editor.setLexer(ref .codeLexer)
+            .useLexer(ref .codeLexer)
         }
 
-        .editor.lexAll()
-        .lexed = true
-        .delimiterKnown = false
-        .editor.invalidate()
+        discard .requestLexicalState()
+        .colorAgain()
         writeLanguageOverride(.fileName, language, swag)
         .startSymbols()
         .showLanguageDetails()
@@ -1708,6 +1853,12 @@ impl IWnd for Panel
                 .setWindowLine(line)
             }
 
+            return
+        }
+
+        if .lexLoad.claim(evt)
+        {
+            .finishLexicalState()
             return
         }
 

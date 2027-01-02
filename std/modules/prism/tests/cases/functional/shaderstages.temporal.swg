@@ -149,6 +149,84 @@ private func runTemporal(trial: *StageTrial, shaders: ShaderSources, push: Shadi
     }
 }
 
+// The light that a surface mirrors averages as many frames as the light that it receives, and starts from the frame after a cut.
+#test
+{
+    const Scale = 2_u32
+    var scene = ScreenScene.create(camera: .Still)
+    let normal = Shading.encodeOctahedral([0, 1, 0])
+    let depth  = scene.view.linearDepth(0.95)
+    for i in scene.depth.count
+    {
+        scene.depth[i]    = 0.95
+        scene.normals[i]  = [normal.x, normal.y, 0.6, 1]
+        scene.motion[i]   = [0, 0, Swag.log2(depth), 0]
+        scene.previous[i] = depth
+    }
+
+    let guide = guideOf(ref scene, Scale)
+    let views: [1] Shading.ScreenView = [scene.view]
+    var current, history, states, mirrored, before: Array!{Shading.F32x4}
+    for _ in guide.count
+    {
+        current.add([0.5, 0.5, 0.5, 1])
+        mirrored.add([0.2, 0.2, 0.2, 1])
+    }
+
+    for _ in scene.depth.count
+    {
+        history.add([0.5, 0.5, 0.5, 1])
+        before.add([0.5, 0.5, 0.5, 1])
+        states.add([9, 0, 0, 0])
+    }
+
+    for isCut in [0.0_f32, 1.0]
+    {
+        var trial: StageTrial
+        trial.add(views)
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .R32Float, scene.depth.toSlice())
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .Rgba32Float, scene.normals.toSlice())
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .Rgba32Float, scene.motion.toSlice())
+        trial.addTexture(ScreenScene.Width / Scale, ScreenScene.Height / Scale, .Rgba32Float, current.toSlice())
+        trial.addTexture(ScreenScene.Width / Scale, ScreenScene.Height / Scale, .Rgba32Float, guide.toSlice())
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .Rgba32Float, history.toSlice())
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .R32Float, scene.previous.toSlice())
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .Rgba32Float, states.toSlice())
+        trial.addTexture(1, 1, .R32Float, [isCut])
+        trial.addTexture(ScreenScene.Width / Scale, ScreenScene.Height / Scale, .Rgba32Float, mirrored.toSlice())
+        trial.addTexture(ScreenScene.Width, ScreenScene.Height, .Rgba32Float, before.toSlice())
+        for _ in 3
+        {
+            trial.addImage(ScreenScene.Width, ScreenScene.Height, .Rgba16Float)
+        }
+
+        let push = Shading.TemporalPush{scale: Scale, signalSize: [ScreenScene.Width / Scale, ScreenScene.Height / Scale], flags: 3, blend: 0.1, depthTolerance: 0.05, clipGamma: 1.25, probeAge: 100, editAge: 1000}
+        trial.run!{Shading.TemporalPush}(ScreenSpaceLighting.GatherTemporalShaders, push, func(push: *Shading.TemporalPush, tables: [..] const u32)
+        {
+            push.view                = tables[0]
+            push.depth               = tables[1]
+            push.normals             = tables[2]
+            push.motion              = tables[3]
+            push.current             = tables[4]
+            push.guide               = tables[5]
+            push.history             = tables[6]
+            push.previousDepth       = tables[7]
+            push.previousLength      = tables[8]
+            push.cut                 = tables[9]
+            push.mirrored            = tables[10]
+            push.previousMirrored    = tables[11]
+            push.destination         = tables[12]
+            push.historyLengthOutput = tables[13]
+            push.mirroredOutput      = tables[14]
+        }, [6, 8, 1])
+
+        const Floor = 58 * ScreenScene.Width + 22
+        let image    = cast([*] const Shading.F32x4, trial.results[3].toSlice().buffer)
+        let expected = isCut > 0 ? 0.2_f32 : 0.47
+        Swag.require(Math.abs(image[Floor].x - expected) < 0.005, Format.toString("% instead of %", image[Floor].x, expected))
+    }
+}
+
 // With no reactive hits left, a dark raw signal should quickly replace a display's light in a broad reflection.
 // The same raw sample should leave a long history in place when the reflected surfaces have no reactive history.
 #test

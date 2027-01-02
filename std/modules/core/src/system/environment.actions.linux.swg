@@ -25,13 +25,34 @@ internal func runDesktopTool(tool: string, arguments: [..] const string)->bool f
     return try process.tryWaitForExit(Time.Duration.fromMilliseconds(2000)) and process.exitCode() == 0
 }
 
-private func launchDesktopAction(argument: string)->bool
+private func launchDesktopAction(argument: string)->DesktopLaunch
 {
     // Detach our streams from a launcher that may outlive this call. Process cleanup hands
     // the live child to Core's reaper without waiting for the desktop application to close.
     let arguments = [argument]
-    discard catch startProcess(quietStartInfo("xdg-open", arguments)) { return false }
-    return true
+    var result: #returntype
+    result.process = catch startProcess(quietStartInfo("xdg-open", arguments))
+    {
+        return DesktopLaunch.settled(.Failed)
+    }
+
+    return result
+}
+
+// Opens a file or directory like [[Core.Env.openFile]], and lets the caller learn of a later refusal.
+//
+// The call does not wait. Poll the result to know whether `xdg-open` ended unsuccessfully, as it
+// does when no application handles the file. Invalid paths and a missing launcher have already
+// failed on return.
+func launchFile(path: string)->DesktopLaunch
+{
+    if not Utf8.isValid(cast([..] const u8, path))
+    {
+        return DesktopLaunch.settled(.Failed)
+    }
+
+    let absolute = catch Path.absolute(path) { return DesktopLaunch.settled(.Failed) }
+    return launchDesktopAction(absolute.toString())
 }
 
 // Opens a file or directory with its system-default application through `xdg-open`.
@@ -43,13 +64,7 @@ private func launchDesktopAction(argument: string)->bool
 #[Swag.Discardable]
 func openFile(path: string)->bool
 {
-    if not Utf8.isValid(cast([..] const u8, path))
-    {
-        return false
-    }
-
-    let absolute = catch Path.absolute(path) { return false }
-    return launchDesktopAction(absolute.toString())
+    return launchFile(path).state != .Failed
 }
 
 // Opens a web address with the system-default handler through `xdg-open`.
@@ -65,7 +80,7 @@ func openUrl(url: string)->bool
         return false
     }
 
-    return launchDesktopAction(url)
+    return launchDesktopAction(url).state != .Failed
 }
 
 // Asks the session's file manager to show and select `path`.

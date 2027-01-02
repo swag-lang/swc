@@ -268,6 +268,7 @@ struct SlideShape
     paragraphs:              Array!{SlideParagraph}
     paragraphStyles:         SlideParagraphStyles
     listTextStyles:          Array!{SlideParagraphTextStyle}
+    spacedCells:             bool     // The markup is a table whose cells carry their own paragraph spacing.
     fontSize:                u32
     textColor:               String
     textBold:                bool
@@ -2357,7 +2358,12 @@ impl SlideShape
 
             // Spacing: Impress ignores the space above the first paragraph and below the last, adds the space
             // below one paragraph to the space above the next, and measures a percentage against the font size.
-            paragraphStyle += .spacingStyle(styles, size, paragraphIndex, pageWidth)
+            // The cells of a table are each a body of their own, which the table has already spaced.
+            if not .spacedCells
+            {
+                paragraphStyle += .spacingStyle(styles, size, paragraphIndex, pageWidth)
+            }
+
             if paragraphStyle.isEmpty()
             {
                 html += source[start until contentStart]

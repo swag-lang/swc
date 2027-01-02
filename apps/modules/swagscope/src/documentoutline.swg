@@ -37,12 +37,6 @@ func outlineTitle()->string => g_DocumentOutlineStrings.values().title
     expect Gui.validateStrings!{DocumentOutlineStrings}(cast(string, FrenchOutlineStrings), requireComplete: true)
 }
 
-private func loadMarkdownHeadings(fileName: string)->Array!{DocumentHeading} fail
-{
-    let source = try File.readAllBytes(fileName)
-    return Markdown.parseHeadings(cast(string, source.toSlice()))
-}
-
 private func applyOutlineThemeColors(wnd: *Wnd, colors: string)
 {
     wnd.style.setStyleSheetColors(colors)
@@ -414,7 +408,7 @@ impl DocumentOutline
     // Creates the rows of the next headings, and leaves the others to the next step.
     private mtd listHeadings()
     {
-        let filter = assume Text.NameFilter.create(.filter)
+        let filter = assume Text.NameFilter.create(.filter, {comparisonType: .UnicodeNoCase})
         let end    = .rows.count + RowStep
         while .listed < .headings.count and .rows.count < end
         {

@@ -954,6 +954,7 @@ impl VulkanDevice
             .slopeBias        = live.slopeBias
             .dynamicDepthBias = live.dynamicDepthBias
             .dynamicFrontFace = live.dynamicFrontFace
+            .topology         = live.topology
             for variant in live.variants
             {
                 .variants.add({variant.colors, variant.samples, variant.depth})

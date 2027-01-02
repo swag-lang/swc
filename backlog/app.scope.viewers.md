@@ -369,16 +369,15 @@ Record each fixture's exact variant, licence, source or generation method and ch
 product parsing offline in Swag, and carry the byte limits and cancellation contract from
 app.scope.viewers.011 into any reader work.
 
-### app.scope.viewers.023 — Open flat and template OpenDocument files
+### app.scope.viewers.023 — Open flat OpenDocument text, spreadsheets and presentations
 
 - Tags: #feature #conformance #office
-- Evidence: the ODF readers claim `.odt`, `.ods`, `.odp`, `.odg` and `.fodg`. Flat `.fodt`, `.fods` and
-  `.fodp` files and `.ott`, `.ots`, `.otp` and `.otg` templates hold the same content, but no reader
-  claims them. Draw already reads the flat form.
-- Next: accept the template media types and suffixes in each reader, then share Draw's flat XML
-  loading with the text, spreadsheet and presentation readers.
-- Done when: a flat and a template fixture of each family open in the reader of their packaged form,
-  with the same limits and with macros and external resources inert.
+- Evidence: the ODF readers claim the packaged documents and templates, and `.fodg`. Flat `.fodt`,
+  `.fods` and `.fodp` files hold the same content, but no reader claims them. Draw already reads the
+  flat form.
+- Next: share Draw's flat XML loading with the text, spreadsheet and presentation readers.
+- Done when: a flat fixture of each family opens in the reader of its packaged form, with the same
+  limits and with macros and external resources inert.
 
 ### app.scope.viewers.024 — Let the tests of the model view pass on a loaded machine
 
@@ -505,7 +504,7 @@ app.scope.viewers.011 into any reader work.
 | AIFF and AIFF-C | `.aiff` `.aif` `.aifc` | full, streamed | block compression, markers and loops | [std.audio.026](std.audio.md) |
 | MP4 and Matroska audio | `.m4a` `.m4b` `.mkv` `.webm` | `.m4a` / `.m4b` with any codec of the audio module, and any playable sound of a file whose picture is absent or unavailable | MP4 tags | [std.video.059](std.video.md), [app.scope.audio.008](app.scope.audio.md) |
 | Video containers | `.mp4` `.mkv` `.webm` `.mov` `.avi` | AVI structure; others identified | ISO-BMFF and EBML trees | [app.scope.binary.011](app.scope.binary.md) |
-| Video playback | `.avi` `.mp4` `.m4v` `.mov` `.3gp` `.f4v` `.mkv` `.webm` `.ts` `.m2ts` `.mts` `.mpg` `.mpeg` `.vob` `.m2v` `.ivf` `.obu` `.flv` `.wmv` `.asf` `.mxf` `.h264` `.hevc` `.mjpeg` | Motion JPEG, uncompressed AVI, H.264, H.265, VP9, AV1, MPEG-1, MPEG-2, MPEG-4 Part 2, VC-1, ProRes and DNxHD, plus VP8 and RV40 in supported Matroska/WebM paths; indexed MP4 frame rank, playback/raw PTS and authored sync status | professional transport/inspection, choice of a transport stream program | [app.scope.video.001](app.scope.video.md), [app.scope.video.002](app.scope.video.md), [app.scope.video.022](app.scope.video.md) |
+| Video playback | `.avi` `.mp4` `.m4v` `.mov` `.3gp` `.f4v` `.mkv` `.webm` `.ts` `.m2ts` `.mts` `.mpg` `.mpeg` `.vob` `.m2v` `.ivf` `.obu` `.flv` `.wmv` `.asf` `.mxf` `.h264` `.hevc` `.mjpeg` | Motion JPEG, uncompressed AVI, H.264, H.265, VP9, AV1, MPEG-1, MPEG-2, MPEG-4 Part 2, VC-1, ProRes and DNxHD, plus VP8 and RV40 in supported Matroska/WebM paths; indexed MP4 frame rank, playback/raw PTS and authored sync status, choice of a transport stream program | professional transport/inspection | [app.scope.video.001](app.scope.video.md), [app.scope.video.002](app.scope.video.md) |
 | MIDI | `.mid` `.midi` | piano roll, playback and structure | loop and rate, event lanes, scalable timeline, optional score | [app.scope.midi.002](app.scope.midi.md), [app.scope.midi.014](app.scope.midi.md) |
 
 #### 3D models

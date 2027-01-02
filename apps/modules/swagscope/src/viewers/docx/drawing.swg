@@ -600,7 +600,8 @@ private impl Reader
                            textBoxDepth: .textBoxDepth + 1,
                            defaultTabStop: .defaultTabStop,
                            sourceBase: .sourceBase + start}
-        inner.sourceText = .sourceText[start until end - 2]
+        inner.sourceText    = .sourceText[start until end - 2]
+        inner.unendedFields = .unendedFields
         .shareCatalogs(ref inner)
         var scan = Package.Scanner.create(inner.sourceText)
         var token: Package.Token

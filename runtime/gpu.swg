@@ -145,6 +145,13 @@ attr Position()
 #[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
 attr StrictPosition()
 
+// Side in pixels of the square that a pipeline of points draws around the place of a vertex.
+//
+// A square covers a block of pixels once. Two triangles shade the pixels beside their common side twice, which is a
+// quarter of a block of 8 by 8.
+#[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
+attr PointSize()
+
 // Depth of a fragment, instead of the one of the triangle.
 #[Swag.AttrUsage(Swag.AttributeUsage.StructVariable)]
 attr Depth()

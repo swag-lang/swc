@@ -172,9 +172,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   [Published Sintel excerpt](https://raw.githubusercontent.com/mdn/shared-assets/37a0345c926d16c18525f739d20f1361b48c2f39/videos/sintel-short.mp4)
   On the [published Echo clip](https://raw.githubusercontent.com/mediaelement/mediaelement-files/4d21a042353022326071acb0251ab75cd6bae114/echo-hereweare.mp4),
   mpv and FFprobe identify the native AAC and AVC track IDs as 1 and 2 and their authored
-  language as `eng`. The sheet lists sound tracks by viewer ordinal with title or language, codec,
-  rate and channels, but not the native ID that `Video.TrackInfo.id` publishes, and it has no
-  per-track row for the picture.
+  language as `eng`. The sheet lists picture, sound and subtitle tracks with the native ID and the
+  default and forced flags the container declares.
   Duration provenance, per-stream bitrate and time base, frame-rate mode, codec profiles, native
   stream IDs, picture-track languages, dispositions, tags, attachments and decoder warnings remain
   incomplete.
@@ -182,10 +181,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   cadence after verifying uniform intervals across indexes of up to 65,536 frames. The published
   Big Buck Bunny excerpt has a sample-duration average of `288000/12019` and a 24 fps
   presentation cadence. Its 1/600 time base remains unavailable in the sheet.
-- Next: show the native ID and the default and forced flags that `Reader.audioTrackInfo` and
-  `Reader.track` publish, add the picture track's row, preserving the distinction between native IDs and viewer ordinals. Use the same stream
-  grouping for the remaining facts and verify their ownership on files with several audio or picture
-  tracks.
+- Next: use the stream grouping of the track rows for the remaining facts and verify their
+  ownership on files with several audio or picture tracks.
 - Done when: the missing facts and original tags are inspectable by stream, rate provenance and
   variable cadence can be inspected across containers and long indexes, attachments open safely,
   warnings can link to track/time, and the report can be copied or exported.
@@ -302,18 +299,6 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   it, the track is marked as recognized with its model and language, progress and cancellation
   are visible, and playback never stalls while it runs.
 - Related: std.neural.010, app.scope.video.018, app.scope.search.007
-
-### app.scope.video.022 — Choose a program of a transport stream
-
-- Tags: #feature #ui #video
-- Evidence: a transport stream can carry several programs. `Reader.program` lists them and
-  `Reader.open` takes the one to play, but the viewer always opens the first one with decodable
-  pictures and does not say that others exist.
-- Next: name the programs beside the audio and subtitle tracks and reopen the stream on the
-  chosen one.
-- Done when: a multi-program fixture opens on its default program, each playable program can be
-  chosen from the track menu and by command, and the other choices keep working after the switch.
-- Related: app.scope.video.019
 
 ### app.scope.video.023 — Verify the subtitle menu picture under load
 

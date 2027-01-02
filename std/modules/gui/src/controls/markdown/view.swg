@@ -494,8 +494,26 @@ private func htmlStyle(documentStyle: Style)->HtmlStyle
     return result
 }
 
-internal func streamBoundary(source: string)->u64
+// `frontmatter` says that `source` begins the document, whose front matter no window may cut.
+internal func streamBoundary(source: string, frontmatter = false)->u64
 {
+    var metadataEnd = 0_u64
+    let head        = Utf8.startsWith(source, "\uFEFF") ? source[3 to] : source
+    if frontmatter and Utf8.startsWith(head, "---")
+    {
+        let lines    = Tokenize.splitLines(head)
+        let metadata = scanFrontMatter(lines.toSlice())
+        if metadata.opens
+        {
+            if not metadata.close
+            {
+                return 0
+            }
+
+            metadataEnd = cast(u64, lines[metadata.close].buffer - source.buffer)
+        }
+    }
+
     var result       = 0_u64
     var lineStart    = 0_u64
     var fenceMarker  = 0_u8
@@ -507,9 +525,20 @@ internal func streamBoundary(source: string)->u64
 
     for value, index in source where value == '\n'
     {
+        if lineStart < metadataEnd
+        {
+            lineStart = index + 1
+            continue
+        }
+
         let line    = source[lineStart until index]
         let trimmed = Latin1.trim(line)
         let fence   = parseFence(line)
+        if mathDelimiter.count and endsUnclosedMath(line)
+        {
+            mathDelimiter = ""
+        }
+
         if not html and
            not fenceMarker and
            not mathDelimiter.count and
@@ -571,14 +600,14 @@ internal func streamBoundary(source: string)->u64
     return result
 }
 
-private func takeStreamSource(source: *String, sourceDone: bool)->String
+private func takeStreamSource(source: *String, sourceDone, frontmatter: bool)->String
 {
     if source.isEmpty()
     {
         return {}
     }
 
-    let boundary = sourceDone ? source.length : streamBoundary(source.toString())
+    let boundary = sourceDone ? source.length : streamBoundary(source.toString(), frontmatter)
 
     if not boundary
     {
@@ -1109,11 +1138,11 @@ private impl View
         .pendingBlocks.clear()
         .pendingIndex      = 0
         .pendingImageIndex = Swag.U64.Max
-        var source = takeStreamSource(ref .sourceCarry, .sourceDone)
+        var source = takeStreamSource(ref .sourceCarry, .sourceDone, .bytesRead <= .sourceCarry.length)
         if source.isEmpty()
         {
             .readSource()
-            source = takeStreamSource(ref .sourceCarry, .sourceDone)
+            source = takeStreamSource(ref .sourceCarry, .sourceDone, .bytesRead <= .sourceCarry.length)
         }
 
         if source.isEmpty()
@@ -2795,7 +2824,7 @@ impl View
                 // Leave enough source before a short final section to cover the viewport above it.
                 let reserve  = tailContext * 3 / 4
                 let probeEnd = localTarget > reserve ? localTarget - reserve : 0
-                boundary = streamBoundary(chunk.toString()[0 until probeEnd])
+                boundary = streamBoundary(chunk.toString()[0 until probeEnd], actual == 0)
 
                 // Before the first paint, the byte/height estimate can still describe only an
                 // empty viewport. Bound the leading context by blocks too, leaving half the
@@ -2812,7 +2841,7 @@ impl View
                 // At EOF retain enough preceding source to fill the final viewport as well.
                 let tailContext = revealTail ? Math.max(viewportBytes * 2, 1024_u64) : 0
                 let probeEnd    = localTarget > tailContext ? localTarget - tailContext : 0
-                boundary = streamBoundary(chunk.toString()[0 until probeEnd])
+                boundary = streamBoundary(chunk.toString()[0 until probeEnd], actual == 0)
             }
             else if not exactHeading and (actual or preservePosition)
             {
@@ -2825,10 +2854,10 @@ impl View
                 if actual or localTarget > context
                 {
                     let probeEnd = localTarget > context ? localTarget - context : Math.min(localTarget, StreamChunkSize)
-                    boundary = streamBoundary(chunk.toString()[0 until probeEnd])
+                    boundary = streamBoundary(chunk.toString()[0 until probeEnd], actual == 0)
                     if not boundary and localTarget > probeEnd
                     {
-                        boundary = streamBoundary(chunk.toString()[0 until localTarget])
+                        boundary = streamBoundary(chunk.toString()[0 until localTarget], actual == 0)
                     }
                 }
             }

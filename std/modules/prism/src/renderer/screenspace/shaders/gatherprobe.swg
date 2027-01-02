@@ -45,6 +45,21 @@ func gatherDirection(uv: F32x2)->F32x3
     return [f.x < 0 ? -x : x, f.y < 0 ? -y : y, height < 0 ? -z : z]
 }
 
+// Returns the point of the map whose direction this is, the reverse of [[gatherDirection]].
+func gatherMapPoint(direction: F32x3)->F32x2
+{
+    let a      = Swag.abs(direction)
+    let radius = Swag.sqrt(Swag.max(1 - a.z, 0))
+    let across = radius * Swag.atan2(a.y, Swag.max(a.x, 1e-12)) * (2 / Pi)
+    var place: F32x2 = [radius - across, across]
+    if direction.z < 0
+    {
+        place = [1 - place.y, 1 - place.x]
+    }
+
+    return cast(F32x2, [direction.x < 0 ? -place.x : place.x, direction.y < 0 ? -place.y : place.y]) * 0.5 + 0.5
+}
+
 // Returns the direction of the center of a texel.
 func gatherTexelDirection(texel: S32x2)->F32x3 => gatherDirection((cast(F32x2, texel) + 0.5) / cast(f32, GatherProbeTexels))
 

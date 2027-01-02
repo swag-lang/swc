@@ -874,6 +874,27 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(depth.count(.ExecutionMode) == 3 and depth.count(.Store) == 2)
 }
 
+// A vertex that draws a square gives its side to the device, without a location.
+#test
+{
+    let report = shaders("""
+            struct Square
+            {
+                #[Swag.Shader.Position]
+                position: F32x4
+                #[Swag.Shader.PointSize]
+                side:     f32
+                kind:     u32
+            }
+
+            #[Swag.Shader.Vertex]
+            func square()->Square => {[0, 0, 0, 1], 8, Shader.vertexIndex()}
+        """)
+    Swag.require(report.shaders.count == 1 and report.count(.Store) == 3)
+    Swag.require(Slice.equals(numbersOf(ref report.shaders[0], .Location).toSlice(), [0_u32]))
+    Swag.require(numbersOf(ref report.shaders[0], .BuiltIn).contains(1))     // `PointSize` in SPIR-V
+}
+
 // A sum of floats adds what is not a product first, so that each product goes with a sum. A strict one keeps its order.
 #test
 {
@@ -1252,6 +1273,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         ("struct P { x: u32 }\n#[Swag.Shader.Vertex] func f()->P => {1}", "a shader cannot have a vertex entry point that gives no position"),
         ("#[Swag.Shader.Vertex] func f() {}", "a shader cannot have a vertex entry point that gives no position"),
         ("struct P { #[Swag.Shader.Position] x: u32 }\n#[Swag.Shader.Vertex] func f()->P => {1}", "a shader cannot have a position that is not a vector of four floats"),
+        ("struct P { #[Swag.Shader.Position] x: #simd [4] f32, #[Swag.Shader.PointSize] side: u32 }\n#[Swag.Shader.Vertex] func f()->P => {[0, 0, 0, 1], 8}", "a shader cannot have a point size that is not a float that a vertex entry point gives"),
         ("#[Swag.Shader.Task] func f()->u32 { return 1 }", "a shader cannot have a task or a mesh entry point that returns a value"),
         ("#[Swag.Shader.Task] func f(x: *const u32) { discard x }", "a shader cannot have a pointer to a constant in a task entry point"),
         ("#[Swag.Shader.Mesh] func f(x: *u32) { discard x }", "a shader cannot have a pointer to something else than an array in what a mesh entry point gives"),

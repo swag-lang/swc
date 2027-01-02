@@ -1586,6 +1586,8 @@ internal impl VulkanDevice
         .caps.indirectFirstInstance                         = features.features.drawIndirectFirstInstance != 0
         features.features.pipelineStatisticsQuery           = supported.pipelineStatisticsQuery
         .caps.pipelineStatistics                            = supported.pipelineStatisticsQuery != 0
+        features.features.largePoints                       = supported.largePoints
+        .caps.maxPointSize                                  = supported.largePoints ? properties.limits.pointSizeRange[1] : 1
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
         .caps.fragmentStores                                = supported.fragmentStoresAndAtomics != 0
         features.features.independentBlend                  = supported.independentBlend

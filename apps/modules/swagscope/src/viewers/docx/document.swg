@@ -794,6 +794,7 @@ impl Document
             reader.defaultTabStop = defaultTabStop(Package.relationshipPath(relationships, "/settings"), parts)
             reader.tableShapes    = scanTableShapes(bodySource)
             reader.sourceText     = bodySource
+            reader.unendedFields  = Reader.findUnendedFields(bodySource)
             while scan.next(ref token)
             {
                 if token.kind == .End and token.isElement("p") and Swag.isCancelled()

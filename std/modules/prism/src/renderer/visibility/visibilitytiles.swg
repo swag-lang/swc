@@ -25,7 +25,7 @@ struct VisibilityTileFrame
     decoded:     GraphResource     // The surface of each pixel, decoded.
     masks:       GraphResource     // The permutations of each tile, a bit each.
     lists:       GraphResource     // The tiles of each permutation, `tiles` a permutation.
-    arguments:   GraphResource     // The indirect draw of each permutation: six vertices, an instance per tile.
+    arguments:   GraphResource     // The indirect draw of each permutation: a point, an instance per tile.
     width:       u32
     height:      u32
     tilesPerRow: u32
@@ -50,7 +50,7 @@ impl VisibilityTileFrame
 // identifiers of the buckets and of the chunks of the 64-bit buffer give. It marks the
 // permutation in a mask per tile of 8 by 8 pixels, then lists each tile once for each
 // permutation of its mask and counts it in the indirect draw of that permutation. Each resolve
-// then draws two triangles over each tile of its list instead of a triangle over the view, and
+// then draws a square over each tile of its list instead of a triangle over the view, and
 // reads the decoded surface of its pixels: a pixel is read by the resolves of the permutations of
 // its tile alone, and decoded once.
 struct VisibilityTiles

@@ -435,6 +435,11 @@ private func addFields(program: *Program, type: TypeId, layout: u32, memory: IrS
             return "a depth that is not a float that a fragment entry point gives"
         }
 
+        if added.role == .PointSize and (memory != .Outputs or stage != .Vertex or part.kind != .Scalar or part.type != .F32)
+        {
+            return "a point size that is not a float that a vertex entry point gives"
+        }
+
         if added.role == .PrimitiveIndex and (memory != .Primitives or part.kind != .Scalar or part.type != .I32)
         {
             return "a primitive index that is not an integer that a mesh entry point gives to each triangle"

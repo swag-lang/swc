@@ -16,6 +16,10 @@ struct Texts
     cmd_AudioTrack:            string = "Audio Track…"             // Lens command opening the sound track choices.
     cmd_Tracks:                string = "Audio and Subtitles…"     // Lens command opening the track settings.
     cmd_Speed:                 string = "Speed…"                   // Lens command opening the speeds on their chip.
+    cmd_Program:               string = "Program…"                 // Lens command opening the programs of a multiplexed stream.
+    ui_OptionProgram:          string = "Program"                  // Option choosing the program of a multiplexed stream.
+    ui_ProgramNumber:          string = "Program %"                // Names one program by the number the stream gives it.
+    ui_ProgramSounds:          string = "Sound tracks · %"         // Sound tracks a program declares.
     cmd_LoadSubtitles:         string = "Load Subtitles…"
     cmd_GoToTime:              string = "Go to Time…"
     cmd_GoToFrame:             string = "Go to Frame…"
@@ -86,6 +90,10 @@ struct Texts
     ui_OptionSpeed:            string = "Speed"                    // Option choosing the playback rate.
     ui_OptionAudio:            string = "Audio Track"              // Option choosing the sound track.
     ui_OptionSubtitles:        string = "Subtitles"                // Option choosing and styling the subtitles.
+    ui_PictureTrackNumber:     string = "Picture %"                // Fallback name for an unnamed picture track.
+    ui_TrackId:                string = "ID %"                     // Identity the container gives a track.
+    ui_TrackDefault:           string = "default"                  // The container marks the track as the one to play.
+    ui_TrackForced:            string = "forced"                   // The container marks the track as always shown.
     ui_AudioTrackNumber:       string = "Audio %"                  // Fallback name for an unnamed sound track.
     ui_AudioTrackLang:         string = "(%)"                      // A sound-track language, written after its name.
     ui_AudioDetails:           string = "% · % ch · %{f1} kHz"     // Encoding, channel count, and sample rate of a sound track among the choices.
@@ -135,6 +143,9 @@ private var g_Texts: Gui.TextTable!{Texts}
 
 // Returns the visible strings of the video viewer in the active language.
 func texts()->*const Texts => g_Texts.values()
+
+// Names one program of a multiplexed stream.
+func programTitle(number: u32)->String => Format.toString(texts().ui_ProgramNumber, number)
 
 // Names one sound track, with its language when the file declares one.
 func audioTrackName(index: u32, sound: *const Audio.SoundFile)->String

@@ -181,6 +181,7 @@ using Core.Math
             Swag.require(screen.reflections.samples == reflectionTaps[index])
             Swag.require((screen.reflections.resolution == .Full) == (quality == .UltraHigh))
             Swag.require((screen.occlusion.resolution == .Full) == (quality == .UltraHigh))
+            Swag.require((screen.diffuse.resolution == .Full) == (index >= 2))
             Swag.require((settings.contactShadows.resolution == .Full) == (quality == .UltraHigh))
             Swag.require(settings.shadows.enabled == (quality != .Low))
             Swag.require(settings.shadows.softShadows, "a shadow of a sized light is sharp")

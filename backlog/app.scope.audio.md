@@ -165,6 +165,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   · [Tom sample](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/fugue-state-audio/drums/toms/synthkit-lotom.wav)
   An MP3 ID3v1 trailer fills the title, artist, album, year and track its ID3v2 tag leaves empty;
   its genre and comment are not read, and the fields do not say which tag gave them.
+  A WAV `LIST/INFO` chunk fills the normalized title, artist and album; its other fields, and the
+  original keys and provenance of these three, are not shown.
   BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
   original ID3v2 frames, the FLAC vendor string, MP4 tags, codec profile, container,
   trim and interpreted ReplayGain/R128 facts.
@@ -174,8 +176,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.
-- Next: identify the source of fields taken from the ID3v1 trailer. Expose bounded RIFF `LIST/INFO` fields and BWF coding history using their original
-  keys and provenance. Extend original-field inspection to ID3v2, then add AAC-in-M4A metadata
+- Next: identify the source of fields taken from the ID3v1 trailer. Expose bounded RIFF `LIST/INFO` fields (`ICRD`, `ISFT` and the three read for
+  common tags) and BWF coding history using their original keys and provenance. Extend original-field inspection to ID3v2, then add AAC-in-M4A metadata
   alongside app.scope.viewers.009 and keep stream facts separate from descriptive tags.
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata

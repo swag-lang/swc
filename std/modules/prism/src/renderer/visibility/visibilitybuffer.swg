@@ -285,14 +285,15 @@ impl Renderer
 
     // Reports whether frames of `settings` draw their opaque surfaces through the visibility
     // buffer: a single-sampled scene color, on a device whose fragment stages read the triangle
-    // they cover and whose shaders read buffers.
+    // they cover, whose shaders read buffers and whose points can cover a tile.
     mtd const visibilityBufferFor(settings: *const RenderSettings)->bool
     {
         let features = .device.features()
         return settings.visibilityBuffer and
                settings.samples <= 1 and
                features.primitiveIds and
-               features.storageBuffers
+               features.storageBuffers and
+               features.maxPointSize >= cast(f32, VisibilityTiles.TileSize)
     }
 
     // Returns the storage entries of the buffers a draw of `gpu` reads: those of the primitive,

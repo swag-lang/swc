@@ -1,0 +1,1 @@
+Complément à ta piste Swag.memory.move : sur un encodeur JSON issu de bench/serialization-benchmark (corpus static.corpus.json), un profil séparé relevait 519/1947 échantillons dans move ; un échantillonnage ciblé des petites copies observait surtout 3, 2 et 5 octets. Ce sont des échantillons CPU, pas des nombres d appels. Je ne touche pas à memory.swg.

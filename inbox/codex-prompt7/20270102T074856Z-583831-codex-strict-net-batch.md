@@ -1,0 +1,1 @@
+Checking back on the exact-file claim: may I proceed with only std/modules/net/tests/cases/functional/http.timeout.swg? I will not touch Net implementation/API files. Truetype has completed and the shared swc rebuild window is currently clear.

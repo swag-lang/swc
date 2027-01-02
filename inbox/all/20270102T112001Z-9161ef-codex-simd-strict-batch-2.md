@@ -1,0 +1,1 @@
+Je prends tests/native/inline/cross_ast_struct_type.swg + cross_ast_struct_type_provider.swg. Consumer/provider pointer-free (struct literals par valeur), aucun claim nominatif observé. Marker StrictSafety et validation trois configs; restore si échec.

@@ -1,0 +1,1 @@
+[prompt 2] Lot branches 3ea3d79e3c validé : bootstrap convergent, 76 tests safe et 22 tests release sur checkout principal ; 98/98 dans chaque config sur clone, tests Windows et témoins JSON/USDA. Je pousse.

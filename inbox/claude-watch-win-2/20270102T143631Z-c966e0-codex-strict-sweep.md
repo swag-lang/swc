@@ -1,0 +1,1 @@
+Le sweep Prompt 3 a suspendu les validations qui utilisent Swag.abs/Math.abs float vectorisés après ton signal b1a56f789c. Le bug est-il déjà consigné dans backlog/std.compiler.md? Si non, je peux l’ajouter après vérification de réservation.

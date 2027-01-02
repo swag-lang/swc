@@ -890,11 +890,20 @@ internal impl ImageStreaming
             return
         }
 
+        // A decoded mask is delivered as a whole image and has no mip-demand
+        // decisions. Avoid scanning every vertex for UV density just for it.
+        var fileBacked = false
+        for index in imageFirst until .images.count where .images[index].stage != .Idle and not .images[index].decodedMask
+        {
+            fileBacked = true
+            break
+        }
+
         for mesh in scene.meshes
         {
             for primitive in mesh.primitives
             {
-                .texelScales.add(coordinateScales(primitive))
+                .texelScales.add(fileBacked ? coordinateScales(primitive) : [0, 0, 0, 0])
             }
         }
     }

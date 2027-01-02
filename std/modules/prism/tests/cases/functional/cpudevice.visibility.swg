@@ -16,6 +16,11 @@ func visibilityDifference(scene: *Prism.Scene, softwareRaster: bool)->s32
     var renderer = expect Prism.Renderer.create(gpu, {brdfTableSize: 32, brdfTableSamples: 16})
     renderer.settings = cpuRenderSettings()
     expect renderer.upload(scene)
+    // Both paths must sample the same mask, including its asynchronously cooked mips.
+    while not renderer.isStreamingSettled()
+    {
+        discard expect renderer.serviceStreaming()
+    }
     var world: Prism.RenderWorld
     world.extract(scene)
     var camera: Prism.OrbitCamera

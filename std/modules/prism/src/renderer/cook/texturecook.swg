@@ -985,6 +985,12 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
                   generation = Swag.U64.Max, early = false)->struct {format: TextureFormat, partial: bool} fail
     where ends cache
 {
+    // Compile-time work has no workers and would execute this cook on its caller.
+    if Swag.jit()
+    {
+        fail Errors.UnsupportedFormatError{"asynchronous texture cooking is unavailable during compile-time execution"}
+    }
+
     var admission: TextureAdmission
     if cook.enabled and not try reserveTextureCook(context, cache, ref cook, ref admission, early)
     {

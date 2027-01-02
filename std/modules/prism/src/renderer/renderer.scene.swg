@@ -1095,14 +1095,11 @@ private impl Renderer
         }
 
         // Image demand and eager cooks use the same per-primitive UV densities.
-        var shareScales = .imageStreaming != null
-        if not shareScales
+        var shareScales = false
+        for file, index in scene.imageFiles where not file.path.isEmpty() and (uses[index].color or uses[index].data)
         {
-            for file, index in scene.imageFiles where not file.path.isEmpty() and (uses[index].color or uses[index].data)
-            {
-                shareScales = true
-                break
-            }
+            shareScales = true
+            break
         }
 
         var result: #returntype

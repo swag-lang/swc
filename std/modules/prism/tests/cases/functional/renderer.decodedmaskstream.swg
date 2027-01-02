@@ -21,6 +21,7 @@ impl Renderer
     renderer.assetDecodeBudget = 1
     expect renderer.uploadOwned(#move scene)
     let streams = unwrap renderer.imageStreaming
+    Swag.require(streams.texelScales.count == 1 and streams.texelScales[0] == [0, 0, 0, 0])
     Swag.require(streams.images[0].stage == .WaitingCook)
     discard expect renderer.serviceStreaming()
     Swag.require(streams.images[0].stage == .WaitingCook and streams.images[0].pendingMask != null)
@@ -47,6 +48,8 @@ impl Renderer
     var secondEntered = Sync.Event.create()
     var firstLeave = Sync.Event.create()
     var secondLeave = Sync.Event.create()
+    let caller = Env.Process.currentThreadId()
+    var firstThread, secondThread: u64
     var loader = Streaming.Loader.create({submitOnWorker: true}, "Texture concurrency", decodeWorkers: workers)
     defer
     {
@@ -54,18 +57,21 @@ impl Renderer
         secondLeave.signal()
     }
 
-    let first = loader.request({decode: func|ref firstEntered, ref firstLeave|(_: *Streaming.DecodeContext)
+    let first = loader.request({decode: func|ref firstEntered, ref firstLeave, ref firstThread|(_: *Streaming.DecodeContext)
     {
+        firstThread = Env.Process.currentThreadId()
         firstEntered.signal()
         firstLeave.wait()
     }})
     Swag.require(expect firstEntered.waitFor(30_s))
-    let second = loader.request({decode: func|ref secondEntered, ref secondLeave|(_: *Streaming.DecodeContext)
+    let second = loader.request({decode: func|ref secondEntered, ref secondLeave, ref secondThread|(_: *Streaming.DecodeContext)
     {
+        secondThread = Env.Process.currentThreadId()
         secondEntered.signal()
         secondLeave.wait()
     }})
     Swag.require(expect secondEntered.waitFor(30_s))
+    Swag.require(firstThread != caller and secondThread != caller and firstThread != secondThread)
     firstLeave.signal()
     secondLeave.signal()
     loader.waitFor(first)

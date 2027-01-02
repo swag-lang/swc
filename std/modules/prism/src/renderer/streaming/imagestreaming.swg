@@ -375,9 +375,9 @@ internal impl ImageStreaming
 
         // Dedicated background lanes can use every processor; cook-memory admission
         // decides how many jobs can run together without crowding the renderer.
-        let dedicated = scheduler ? decodeWorkerCount() : 0_u32
+        let dedicated = Swag.jit() ? 0_u32 : decodeWorkerCount()
         result.uploads.device = device
-        result.loader = Streaming.Loader.create({maxReadsInFlight: StreamingScheduler.readsInFlight(), decodePriority: .Normal, submitOnWorker: device != null},
+        result.loader = Streaming.Loader.create({maxReadsInFlight: StreamingScheduler.readsInFlight(), decodePriority: .Normal, submitOnWorker: not Swag.jit()},
                                                 "Texture Loader", decodeWorkers: dedicated)
         result.loader.profileCapture = scheduler?.profileCapture
         if scheduler

@@ -19,3 +19,18 @@ using Core
     var renderer = expect Renderer.create(gpu)
     requireError(try renderer.upload(ref scene), Errors.UnsupportedFormatError)
 }
+
+// File-backed textures use a different worker entry point and must also refuse
+// to cook when compile-time execution has no worker.
+#test
+{
+    if not Swag.jit()
+    {
+        return
+    }
+
+    var context: Streaming.DecodeContext
+    var cache: Cook.Cache
+    let cook = TextureCook.create(true, .Rgba8, linearLight: true)
+    requireError(try decodeCooked(ref context, cook, ref cache, null), Errors.UnsupportedFormatError)
+}

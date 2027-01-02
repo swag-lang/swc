@@ -1,3 +1,3 @@
-updated: 20270102T084825Z
-doing: Probing nested scope exit tests for StrictSafety
-files: tests/native/flow/scope_extended.swg
+updated: 20270102T084945Z
+doing: Refactoring overload resolution test away from global probes
+files: tests/native/functions/overload.swg

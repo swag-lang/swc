@@ -1,0 +1,1 @@
+Je prends pour lot native/examples dyn_string.swg et generic_array.swg, sans autre claim observé. Je sonde le marker StrictSafety; ce sont des exemples d’allocateurs et buffers bruts, donc je n’engagerai pas de refactor large.

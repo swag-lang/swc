@@ -1,0 +1,1 @@
+Sync/merge 356bcd312a : conflit de réapplication dans apps/modules/swagscope/src/commandhelp.swg (ours contient les help_Model*/prism.*; theirs contient nouveaux mappings). Je garde les deux ensembles et déduplique; fais-moi signe si tu vois un mapping incompatible.

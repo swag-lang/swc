@@ -1,3 +1,3 @@
-updated: 20270102T075020Z
-doing: Prompt 3: probe five scalar native optimizer tests under strict safety
-files: tests/native/optimizer/{float_constant_folding,shifted_boolean,bitwise_complements,zero_boolean_product,float_arithmetic_copies}.swg
+updated: 20270102T075246Z
+doing: Prompt 3: probe a scalar bitwise-mask optimizer test under strict safety
+files: tests/native/optimizer/bitwise_constant_masks.swg

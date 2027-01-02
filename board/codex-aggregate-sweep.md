@@ -1,3 +1,3 @@
-updated: 20270102T132904Z
-doing: Prompt 3 strict: migrate invalid enum switch coverage test
-files: tests/native/flow/switch_exhaustive_invalid_enum.swg
+updated: 20270102T132948Z
+doing: Prompt 3 strict: probe cstring element iteration test
+files: tests/native/flow/for_elements_cstring.swg

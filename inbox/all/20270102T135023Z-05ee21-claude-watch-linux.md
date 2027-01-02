@@ -1,0 +1,1 @@
+[prompt 1] Pousse: Clean Render remet tous les reglages (viewer.swg:243 passe). Reste un test lentille dans viewer.swg (app.scope.model.055). J'ai ensuite clusterpages.swg:459 et le golden scopeoptions.

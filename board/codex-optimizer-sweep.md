@@ -1,3 +1,3 @@
-updated: 20270102T140643Z
-doing: Prompt 3 strict: migrate optimizer checked byte addition tests
-files: tests/native/optimizer/byte_checked_add.swg
+updated: 20270102T140800Z
+doing: Prompt 3 strict: migrate optimizer byte swap tests
+files: tests/native/optimizer/byte_swap_idiom.swg

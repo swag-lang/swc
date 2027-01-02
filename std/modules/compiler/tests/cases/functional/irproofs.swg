@@ -1742,3 +1742,59 @@ private func checkGap(width: s64, testSign: bool, kind = GapKind.WithOffset, use
         }
     }
 }
+
+// A checked sum fits only when each arm of the selected constant fits under that arm's condition.
+#test
+{
+    for type in [IrType.I8, .I16, .I32, .I64]
+    {
+        let least = type == .I8 ? -128_s64 : type == .I16 ? -32768_s64 : type == .I32 ? -2147483648_s64 : Swag.S64.Min
+        let most  = type == .I8 ? 127_s64 : type == .I16 ? 32767_s64 : type == .I32 ? 2147483647_s64 : Swag.S64.Max
+        for otherCondition in [false, true]
+        {
+            for wrongDirection in [false, true]
+            {
+                for reverse in [false, true]
+                {
+                    var source: IrModule
+                    var b       = IrWriter.start(ref source, "selectedCheckedSum", .I64, [.I64, .I64])
+                    let stop    = b.addBlock()
+                    let done    = b.addBlock()
+                    let value   = type == .I64 ? 0_u32 : b.op(.Truncate, type, 0)
+                    let other   = otherCondition ? (type == .I64 ? 1_u32 : b.op(.Truncate, type, 1)) : value
+                    let zero    = b.integer(type, 0)
+                    let sign    = b.op(.LtS, type, other, zero)
+                    let positive = b.integer(type, 1)
+                    let negative = b.integer(type, -1)
+                    let choice = b.op(.Select, type, wrongDirection ? negative : positive, wrongDirection ? positive : negative, sign)
+                    let sum    = b.op(.Add, type, reverse ? choice : value, reverse ? value : choice)
+                    let first  = b.op(.Xor, type, value, sum)
+                    let second = b.op(.Xor, type, choice, sum)
+                    b.branch(b.op(.LtS, type, b.op(.And, type, first, second), zero), stop, done)
+                    b.begin(stop)
+                    b.trap(.Overflow)
+                    b.begin(done)
+                    b.ret(type == .I64 ? sum : b.op(.ExtendS, .I64, sum))
+                    Swag.require(verifyModule(ref source).isValid())
+                    var module = source
+                    var optimizer: Optimizer
+                    let function = ref module.functions[0]
+                    optimizer.graph.build(function)
+                    discard optimizer.guards.run(function, ref optimizer.graph)
+                    Swag.require(verifyModule(ref module).isValid())
+                    Swag.require(countOf(ref module, 0, .Branch) == (otherCondition or wrongDirection ? 1 : 0))
+                    for input in [least, least + 1, -1_s64, 0, 1, most - 1, most]
+                    {
+                        for otherInput in [least, -1_s64, 0, 1, most]
+                        {
+                            let args: [4] u64 = [cast #bit(u64, input), cast #bit(u64, otherInput), 0, 0]
+                            var before = IrInterpreter{module: ref source, steps: 100}
+                            var after  = IrInterpreter{module: ref module, steps: 100}
+                            Swag.require(before.run(0, args) == after.run(0, args) and before.trap == after.trap)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

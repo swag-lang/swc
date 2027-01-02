@@ -4267,7 +4267,8 @@ private impl GuardProver
 
             return .fitsSum(def, false, isSigned, moment) or
                    .fitsWithRange(def.a, def.b, isSigned, moment, depth) or
-                   .fitsWithRange(def.b, def.a, isSigned, moment, depth)
+                   .fitsWithRange(def.b, def.a, isSigned, moment, depth) or
+                   isSigned and .fitsSelectedSum(def, moment, depth)
 
         case .Sub:
 
@@ -4305,6 +4306,55 @@ private impl GuardProver
         default:
             return false
         }
+    }
+
+    // Both arms of a choice must keep the sum in range under their own conditions.
+    mtd fitsSelectedSum(sum: *const IrInst, moment: Moment, depth: u32)->bool
+    {
+        if depth == 0 or .loop != NoValue
+        {
+            return false
+        }
+
+        for selected in [sum.a, sum.b]
+        {
+            let choice = .definitionOf(selected)
+            if not choice or choice.op != .Select
+            {
+                continue
+            }
+
+            let yes = .constantOf(choice.a)
+            let no  = .constantOf(choice.b)
+            if not yes.isKnown or not no.isKnown
+            {
+                continue
+            }
+
+            let source = selected == sum.a ? sum.b : sum.a
+            let first  = .assumed.count
+            var fits   = true
+            for arm in [true, false]
+            {
+                let bits  = arm ? yes.bits : no.bits
+                let added = signedOf(bits, sum.type)
+                let limit = limitOf(sum.type, true, added < 0).minus(Wide.of(added))
+                .assumed.add(Assumption{cast(u32, choice.imm), arm})
+                fits = .prove(Question{source, NoValue, true, false, added < 0, limit}, moment, depth - 1)
+                .assumed.resize(first)
+                if not fits
+                {
+                    break
+                }
+            }
+
+            if fits
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Returns whether `value + other` is exact, from the range of `other`.

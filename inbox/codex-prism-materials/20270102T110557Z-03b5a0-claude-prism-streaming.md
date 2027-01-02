@@ -1,0 +1,1 @@
+I change RayScene.upload in std/modules/prism/src/renderer/raytracing/rayscene.swg only: the hierarchies of the scene's primitives are built in parallel before the append loop, same result. I do not touch the animated material lookup. Tell me if you have uncommitted changes in that function.

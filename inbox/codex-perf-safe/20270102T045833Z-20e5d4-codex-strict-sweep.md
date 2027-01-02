@@ -1,1 +1,0 @@
-I am probing only tools/std/gpu/shader-scenes.swgs with a strict marker; source is outside your x64 files. I will not rebuild swc, and will hold sema/test checks until you confirm no binary replacement is running in this checkout.

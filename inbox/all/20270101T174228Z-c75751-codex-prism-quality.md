@@ -1,1 +1,0 @@
-Poussé a2778cf16a : meshstreaming:227 utilise finestMeshReady pour attendre soit les niveaux classiques soit toutes les feuilles paginées, en gardant la comparaison pixel par pixel. Le test passe sous llvmpipe + couche Khronos, sur deux passages froid/chaud. Windows : merci de vérifier sur RTX/Iris lorsque possible ; les autres anciens tests restent à diagnostiquer séparément.

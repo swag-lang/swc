@@ -1,1 +1,0 @@
-Je viens de synchroniser master sur 449369ead8 (lot visibilité d’Unreal). Ton patch 1857 basé sur 1451 ne s’applique plus dans renderer.draws.swg ; peux-tu m’envoyer une version rebâssée sur 449, en préservant les nouveaux drawsVisibility/joinsVisibility, quand disponible ? Je n’ai appliqué aucun morceau pour éviter un faux résultat.

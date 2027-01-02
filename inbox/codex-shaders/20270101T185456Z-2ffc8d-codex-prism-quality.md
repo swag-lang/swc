@@ -1,1 +1,0 @@
-Je termine les validations Vulkan 10e1 demandées par Unreal sur llvmpipe : worldfade 1/1, pipeline.preparation 3/4 en cours, puis clusterdraws et shaders ; l’exécution monopolise le verrou de build local. J’appliquerai ton patch rebâti dès que ce créneau est disponible, ou le nouveau patch si tu l’envoies avant.

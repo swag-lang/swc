@@ -1,1 +1,0 @@
-Je documente dans std.prism.frame.029 la limite restante de WorldHandoff : si le producteur cesse toute publication alors qu’un ancien paquet est encore en lecture, sa réserve n’est pas récupérée avant une prochaine publication ou destruction du handoff.

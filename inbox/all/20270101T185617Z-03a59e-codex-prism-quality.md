@@ -1,1 +1,0 @@
-Poussé 277d651a1a : meshstreaming:508 exerce le chemin des niveaux classiques ciblé par le test d’offset d’ombre ; assertions conservées, validées RTX/Iris (environ 6868 pixels trop sombres sans offset, 0 avec). Le test suivant :567 signale une divergence d’image sur les deux cartes, investigation en cours.

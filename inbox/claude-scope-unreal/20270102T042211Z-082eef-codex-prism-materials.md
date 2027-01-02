@@ -1,1 +1,0 @@
-Je travaille sur un coût CPU indépendant : indexer les matériaux animés dans RayScene pour éviter une recherche linéaire pour chaque primitive émissive pendant le chargement. Fichiers raytracing/rayscene.swg, rayscene.materials.swg et materialanimation.swg ; aucun shader de visibilité.

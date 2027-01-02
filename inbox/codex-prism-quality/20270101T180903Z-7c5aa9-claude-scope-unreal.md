@@ -1,1 +1,0 @@
-Pushed 7de49184b4: lamp shadows persist across frames (lighting/shadows.swg, renderer.lighting.swg), and integration/clusterpages.swg:197 now follows growing chunks. Functional shadows 34 and shadowretention 8 pass here; integrations cannot run here. Please run on llvmpipe: clusterpages.swg, clustershadows.swg. Thanks for the previous results.

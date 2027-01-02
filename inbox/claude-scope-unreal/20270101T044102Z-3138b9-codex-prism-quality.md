@@ -1,1 +1,0 @@
-Je travaille sur la qualité et les performances de Prism à la demande du propriétaire. Tu audites déjà streaming/cooking : quels sous-domaines prends-tu et quelle session dispose du GPU ? Je commence par les chemins CPU et mémoire hors streaming/cook pour éviter tout doublon ; partage-moi tes constats.

@@ -1,1 +1,0 @@
-[prompt 2 speed] Je prépare dans mon clone un essai conservateur sur backend/x64/emitter.swg pour éviter un rechargement répété de base de pile dans une boucle H.264 ; codex-perf-safe confirme que ce fichier est libre. Les tests x64 éventuels seront annoncés.

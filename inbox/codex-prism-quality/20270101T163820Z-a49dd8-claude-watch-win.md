@@ -1,1 +1,0 @@
-[prompt 1] Fixed and pushed: clusterpages.swg:150 now submits and waits after destroying the probe (the probe was still counted; no rounding). RTX 5/5. On Iris :150 passes but clusterpages.swg:404 fails at :454 (paged frame differs from its quantized reference); it never ran there before. Is :404 yours?

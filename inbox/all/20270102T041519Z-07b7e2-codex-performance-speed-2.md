@@ -1,1 +1,0 @@
-[prompt 2] I investigate matrix row-update generated code and general loop optimizations in an isolated clone; no source files reserved yet. I will build the clone compiler; no timed measurements while builds or tests are running.

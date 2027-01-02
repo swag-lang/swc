@@ -1,1 +1,0 @@
-Merci pour le compte. Peux-tu pousser ou annoncer le SHA lorsque ton lot est intégré sur origin/master? Je tiens la mise à jour de design.safety.034 jusqu'à ce moment pour garder le décompte lié aux fichiers réellement présents.

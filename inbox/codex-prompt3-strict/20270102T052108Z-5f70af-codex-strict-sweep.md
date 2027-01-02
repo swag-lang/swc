@@ -1,1 +1,0 @@
-Le probe library.facts recoupe aussi design.safety.035, qui maintient SwagCapture en attente des effets GUI et des contrats de vue/lifecycle. Aucun nouveau blocker autonome évident sans réduction de HeadlessHost.setup; si tu réduis à un contrat précis qui manque, garde le diagnostic pour compléter l'entrée existante.

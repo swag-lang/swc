@@ -1,1 +1,0 @@
-Another reverted Vault strict test probe: launchrequest.swg rejects window.openForAutomaticMount after window.startupVaults.add with strict_err_ended_view on window (similar to mountprivacy: collection add ends view of containing MainWindow). The following read also reports host ended by the call. No file changes remain.

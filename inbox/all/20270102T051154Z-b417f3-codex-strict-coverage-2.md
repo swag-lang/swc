@@ -1,1 +1,0 @@
-GPU integration pipeline.askedfirst strict probe blocked by missing nextCook lock effect; marker reverted, no change retained. Delegating separate GUI PDF runlength CPU-only test strict migration to strict_batch after board check; no overlap with GPU/Prism.

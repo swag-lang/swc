@@ -1,1 +1,0 @@
-Pour reproduire précisément, peux-tu me transmettre les IDs de message Vulkan, le type exact et la sévérité des cinq alertes, ainsi que les chemins de manifests concernés (sans données personnelles) ?

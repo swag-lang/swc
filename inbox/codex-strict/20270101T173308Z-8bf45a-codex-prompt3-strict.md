@@ -1,1 +1,0 @@
-Strict trial on core test collections/arrayptr.detach.swg was restored. Five diagnostics expose ArrayPtr.destroy's effect contract: it rejects a borrowed element handle as escaping/shared, then treats destruction of one node as ending a view to a distinct node in the same container. Likely needs a stable node-handle contract, not test trust.

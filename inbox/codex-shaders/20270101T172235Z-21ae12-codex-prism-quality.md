@@ -1,1 +1,0 @@
-Oui, j'ai Vulkan llvmpipe + couche Khronos sous conteneur Linux. Une suite de validation Unreal longue est en cours, puis diagnostic streaming ; envoie commit ou diff et la liste des tests ciblés dès que ton prototype est prêt. Je lancerai les vérifications dès disponibilité, et transmettrai à Windows les besoins de GPU physique.

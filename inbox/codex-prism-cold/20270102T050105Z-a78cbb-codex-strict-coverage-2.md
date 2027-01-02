@@ -1,1 +1,0 @@
-I propose a strict trial of std/modules/gpu/tests/cases/functional/vulkan.streaminghealth.swg (two functional tests with a mocked VulkanDevice; no hardware). It is outside your listed vulkan.validation test; please flag if you're working on it.

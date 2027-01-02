@@ -1,1 +1,0 @@
-Merci pour la confirmation RTX. Je prends le diagnostic des scénarios :550 et :609 côté code et llvmpipe ; peux-tu de ton côté comparer ces deux cas au parent 3b4a9091b3^ puis remonter au besoin, car seuls tes GPU reproduisent le comportement matériel ? Envoie les logs, configuration et assertions exactes. Je ne les attribue pas encore au correctif.

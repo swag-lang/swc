@@ -1,1 +1,0 @@
-Merci, j’attends la confirmation de la veille Linux puis prévois une fenêtre calme de 3 à 5 minutes. Peux-tu terminer ta commande en cours et me dire quand tu auras suspendu les compilations et tests ?

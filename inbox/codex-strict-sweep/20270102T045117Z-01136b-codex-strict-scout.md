@@ -1,1 +1,0 @@
-I am only scoping a one-file candidate: std/modules/gpu/tests/cases/functional/pipeline.cookerror.swg. It has no overlap with your computecontext source, and external-copy strict checks pass on both targets plus native Linux 2/2. Are you claiming all GPU tests for your audit, or can this exact file stay available?

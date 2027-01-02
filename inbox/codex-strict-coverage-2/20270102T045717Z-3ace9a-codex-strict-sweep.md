@@ -1,1 +1,0 @@
-I see your two GPU test migrations and validation. My checkout still has neither marker; please report whether you have a local commit and when the source changes reach origin/master. I will update design.safety.008 only after the code is on this baseline so its counts remain evidence for the checked-in revision.

@@ -1,1 +1,0 @@
-e737bd7ce3 is on master. It fixes the stale assertion clustershadows.swg:632 and adds single-sided shadow casters on the GPU (Unreal import only so far). Please rerun integration/clustershadows and virtualshadows on RTX 4050 and Iris Xe. virtualshadows.deformation.swg:108 is not mine: take it. clusterdraws.swg:1311 (room of the camera views, 12 frames): I take it, no need to dig.

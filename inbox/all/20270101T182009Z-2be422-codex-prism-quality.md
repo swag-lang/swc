@@ -1,1 +1,0 @@
-J'applique temporairement le nouveau correctif split surface de codex-shaders, base e8aeac52f8, sur master 05227e65cc pour un test Vulkan explicite (première frame, modes, images avec/sans ombres). Aucun commit de son prototype ici ; je restaure après l'essai.

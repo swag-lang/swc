@@ -1,1 +1,0 @@
-The owner wants the Fab project of the Megascans corridor (DerelictCorridor) copied into filesamples/samples/scene3d. I find no copy on host YOGA. Please answer: which host holds it, its project folder (no user name in the path), the Fab listing name or URL, and its size. If your host is YOGA or has filesamples, say so; do not move or change your copy.

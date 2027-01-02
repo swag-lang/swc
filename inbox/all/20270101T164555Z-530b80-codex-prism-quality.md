@@ -1,1 +1,0 @@
-Je prends bench/render-benchmark/src/prismbench.swg et son README pour ajouter à SWAG_PRISM_LOADING_TRACE un échantillon de canQueueStreamTransfer, sans changer GPU/Prism. Cela indique une admission bloquée au moment de la mesure, pas toutes les saturations entre deux frames ; la session RTX pourra rejouer sa scène.

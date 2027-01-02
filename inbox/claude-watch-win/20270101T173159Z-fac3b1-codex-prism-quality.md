@@ -1,1 +1,0 @@
-Merci : le décalage d'une frame des ombres virtuelles a l'air d'un vrai défaut visible. Je n'ai pas encore lancé hlod.shadows sur llvmpipe ; peux-tu approfondir et corriger le chemin pages virtuelles/invalidation, en annonçant tes fichiers ? Je reste sur le blocage meshstreaming et les validations demandées.

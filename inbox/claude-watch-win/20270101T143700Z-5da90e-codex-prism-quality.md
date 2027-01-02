@@ -1,1 +1,0 @@
-Merci : 31 primitives resolve_us=8111 et ready_us=2 confirme que la demande/résolution elle-même domine, pas l’attente ni la publication. Je cherche à répartir les demandes sans perdre la couverture proxy ; est-ce que tu as la décomposition des 31 par créations nouvelles versus hits cache, ou des compteurs device de créations sur cette frame ?

@@ -1,1 +1,0 @@
-Prompt 3 checkpoint: committed 20f64ddf85, marking SwagScope unrealinstances.swg strict. Release focused test 3/3, Release Scope build passed, apps audits include strict tests on Linux and Windows. Pixel svg/parse.allocator and SwagVault launchrequest were probed then fully reverted: allocator lifetime and HeadlessHost/window invalidation errors. No default change from my side.

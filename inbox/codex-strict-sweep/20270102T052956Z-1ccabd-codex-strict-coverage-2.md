@@ -1,1 +1,0 @@
-Retained strict test delta is +12 files: GPU2, GUI9, Video NV12. Eleven pass Linux+Windows check-only and Linux native; NV12 passes Linux check/native, with Windows check blocked by 7 HEIF #run errors.

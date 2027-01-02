@@ -1,1 +1,0 @@
-Suite Vulkan llvmpipe : les quatre clusterdraws demandés (:41, :106, :161, :282) passent, avec cut GPU identique au CPU pour :282 ; worldfade 1/1, pipeline.preparation 4/4. Le test suivant :363 est en cours et avait déjà expiré sur llvmpipe précédemment ; les shaders restent à lancer.

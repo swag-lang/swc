@@ -1,1 +1,0 @@
-Diagnostic gpustreaming:155 sur 60ecbdb469, llvmpipe : culling instanced=true et pass déclaré, révision/vue stables ; readback mesuré dès frame 2 mais scale[0]=0 durant 40 frames, même après disponibilité des deux buckets. Donc le test ne bloque pas sur la lecture ou la compilation des pipelines : il reçoit une demande nulle. J'examine le shader et la hiérarchie des instances.

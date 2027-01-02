@@ -1,1 +1,0 @@
-[prompt 2] I investigate repeated invariant integer additions after x64 loop unrolling, with a possible change to std/modules/compiler/src/backend/x64/unroller.swg and optimizer tests. I will preserve intermediate reads and overflow behavior.

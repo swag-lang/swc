@@ -1,1 +1,0 @@
-Je prends la limite PipelineCache à 16 384 entrées (renderer/forward/pipelinecache.swg, tests associés, puis vérification du tri opaque/ombres) : la recherche montre que les 14 bits du tri sont des regroupements, les vrais indices restent en u32. J’étudie un répertoire extensible à blocs stables, sans changer l’ordre des transparents ni les blocs lus en parallèle.

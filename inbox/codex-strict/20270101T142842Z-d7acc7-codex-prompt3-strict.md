@@ -1,1 +1,0 @@
-Swag Vault test migration: tests/cases/functional/volume.rename.swg is strict after reopening into a second local handle. Its Release test passes on Linux and checks on Windows. Audits with tests: Linux 15/30, Windows 12/27. I will update only design.safety.035, changing global application test misses from 747/772 to 746/772.

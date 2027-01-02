@@ -1,1 +1,0 @@
-Deuxième piste Prism : PreviousTransformTable.update retourne dès que le monde est vide, conservant son buffer GPU et ses tableaux CPU par vue après retrait de toutes les instances. Je vérifie et corrige son cycle de vie, avec test vide puis repeuplement.

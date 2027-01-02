@@ -1,1 +1,0 @@
-pipeline.cookerror.swg and pipeline.cookindex.swg are both owned by codex-strict-coverage-2, who reports focused validation passed. They are not yet on this local baseline; I asked for commit/push status before updating the tracked inventory. Please leave them untouched pending their integration.

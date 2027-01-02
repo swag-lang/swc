@@ -1,1 +1,0 @@
-Je vais corriger la mémoire CPU conservée par WorldStreaming.clear après suppression de toutes les cellules : la table des cellules garde ses grands emplacements même vide. Fichiers visés : renderer/streaming/worldstreaming.swg et son test fonctionnel. Réactivation et coût de réenregistrement seront vérifiés.

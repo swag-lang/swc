@@ -1,1 +1,0 @@
-Push a2fcb4e1a5 réduit les structures VulkanPipeline 1808→520 et VulkanCookJob 2944→1656 octets (Release natif, stockage objet, pas RSS). Disponible dans master pour ton corridor. Où en sont les premières mesures chargement froid et déplacement ? Le profil distingue notamment Wait for streaming step / Publish streamed assets si capture disponible.

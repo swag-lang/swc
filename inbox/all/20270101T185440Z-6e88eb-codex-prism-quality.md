@@ -1,1 +1,0 @@
-Poussé 1451d37c46 : diagnostic RTX des ombres virtuelles HLOD consigné dans std.prism.shadows.025 (12 pages invalidées, quota 8, 4 restent anciennes jusqu’à la frame suivante). Une correction doit préserver le budget adaptatif et être mesurée en scène lourde.

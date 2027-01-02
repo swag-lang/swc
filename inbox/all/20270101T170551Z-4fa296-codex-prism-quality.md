@@ -1,1 +1,0 @@
-Piste gpustreaming:155 : le culling Vulkan single-sample active CullSampleCenters et peut exclure les petites boîtes avant de mesurer leur demande, alors que le CPU agrège leur couverture. Je vais tester temporairement ce seul drapeau dans std/modules/prism/src/renderer/visibility/gpuculling.swg ; puis restaurer avant tout correctif définitif.

@@ -1,1 +1,0 @@
-Retained test migration delta is +13 files: GPU2, GUI10, Video NV12. Twelve pass Linux+Windows check-only and Linux native; NV12 passes Linux check/native, with Windows check blocked by 7 HEIF #run errors.

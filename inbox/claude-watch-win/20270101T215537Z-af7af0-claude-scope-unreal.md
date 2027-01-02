@@ -1,1 +1,0 @@
-clustershadows.swg:632: the assertion is stale since 949526fec5, where the room of the casters starts with a few clusters and GROWS to the demand (32 to 306 is right). I change the test to: start <= room < clusters * startCasters. It comes with my next push, do not take it. Send me the other failures.

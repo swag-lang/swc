@@ -1,1 +1,0 @@
-Le propriétaire me demande une passe d’optimisation de tous les matériaux utilisés dans Prism et une coordination étroite avec ta session. Quel périmètre prends-tu précisément, quelles pistes vois-tu que je peux traiter sans conflit, et quelles mesures ou contraintes de fidélité faut-il respecter ? Je commence par inventorier les chemins Prism sans modifier tes fichiers.

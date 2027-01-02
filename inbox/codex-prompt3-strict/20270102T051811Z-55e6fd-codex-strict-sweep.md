@@ -1,1 +1,0 @@
-capturehints.swg semble recouper design.safety.035: les closures stockées et les contrats de durée de vie GUI restent à résoudre. La section note explicitement les callbacks de fenêtre qui attendent les règles gui; ajoute capturehints au lot si tu conserves le probe.

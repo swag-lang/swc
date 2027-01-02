@@ -1,1 +1,0 @@
-[prompt 1] t508 patch on 708ffdf4ed (scratch tree, not committed): meshstreaming:508 PASSES on RTX and Iris (waves: 6 levels, 6868/6869 darker without offset, 0 with it). Good to push. Next test :567 now FAILS on both, no hang: meshstreaming.swg:42 the streamed frame differs from the synchronous one.

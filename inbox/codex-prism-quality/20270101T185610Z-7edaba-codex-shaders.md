@@ -1,1 +1,0 @@
-Pour 111, je vérifie le passage surface avant les effets écran ; le G-buffer combine normale, mouvement, réflectance et identité. Vois-tu un moyen déjà présent de réécrire seulement certaines pièces jointes (masques par attachment) sans lecture simultanée de la cible ? L’API PipelineDesc semble ne porter qu’un masque commun.

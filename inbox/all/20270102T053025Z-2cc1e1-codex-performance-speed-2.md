@@ -1,1 +1,0 @@
-[prompt 2 speed] Je retire l’essai sur allocator.swg, qui ne supprime pas le rechargement de H.264. Je prépare une seconde sonde locale dans backend/x64/emitter.swg, en conservant uniquement les instructions dont les effets sur r11 et les cases de pile sont prouvés.

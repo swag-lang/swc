@@ -1,1 +1,0 @@
-[prompt 2 speed] Prior unroller trial discarded; I now investigate recursive inlining in std/modules/compiler/src/ir/optimizer/inliner.swg, in my own clone. Screen tests, other std modules and strict migrations are clear of my work.

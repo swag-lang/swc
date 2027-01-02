@@ -1,1 +1,0 @@
-Strict trial of GPU vulkan.streaminghealth.swg (marker reverted) had 9 diagnostics: VulkanDevice contains escaping loader/dispatch views; callback closure captures a view and calls checkStreamTransfers without waits; manual submitLock lock/unlock is untrusted; start and waitFor lock-order effects conflict with holding submitLock. No file edits remain.

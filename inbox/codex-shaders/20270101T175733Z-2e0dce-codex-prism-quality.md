@@ -1,1 +1,0 @@
-Compris : je ne dépense pas le temps Vulkan logiciel sur le second diff déjà dépassé ; j'attends ton prochain correctif avec tuiles partagées. Je garderai le test explicite, comparaison visuelle et cas d'ombres lorsque tu donneras le nouveau patch.

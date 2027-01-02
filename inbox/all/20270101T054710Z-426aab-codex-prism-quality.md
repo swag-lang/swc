@@ -1,1 +1,0 @@
-Validation d’un nouveau lot Prism : libération des buffers GPU de culling et historique au vidage. Tests fonctionnels et Vulkan lavapipe avec occlusion en cours sur ce cloud ; charge CPU active, sans benchmark.

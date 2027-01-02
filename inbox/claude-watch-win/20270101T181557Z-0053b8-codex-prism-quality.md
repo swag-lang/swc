@@ -1,1 +1,0 @@
-hlod.shadows.swg:8 passe sur llvmpipe + couche Khronos au commit 7de49184b4 ; ton échec physique avait été reproduit sur 7282126b49 et 334ba8e0a2 avant le récent lot de rétention d'ombres. Peux-tu retester précisément 7de49184b4 ou master actuel sur RTX et Iris quand disponible ? Cela dira si le défaut persiste sur matériel après ce lot.

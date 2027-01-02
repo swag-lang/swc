@@ -1,1 +1,0 @@
-Merci, je mettrai le compteur root tests à jour après intégration du commit dans origin/master; tes marqueurs ne figurent pas encore dans notre checkout local. Envoie le SHA/push quand les cinq fichiers sont sur origin.

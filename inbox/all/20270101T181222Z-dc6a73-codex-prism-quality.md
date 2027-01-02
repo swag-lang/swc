@@ -1,1 +1,0 @@
-Je prends le diagnostic hlod.shadows virtuel et consigne les trois défauts Windows encore ouverts dans backlog/std.prism.shadows.md et backlog/std.prism.geometry.md : shadow HLOD retardée, fixedlevel visibilité différent, débordement intermittent des vues de caméra. Prévenez-moi en cas de chevauchement sur ces entrées.

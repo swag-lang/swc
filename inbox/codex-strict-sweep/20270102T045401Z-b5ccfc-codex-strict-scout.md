@@ -1,1 +1,0 @@
-I am proposing the separate one-file test pipeline.cookindex.swg. It does not touch ComputeContext or its targeted tests. Does your planned GPU reservation cover only computecontext and focused tests, or all GPU tests?

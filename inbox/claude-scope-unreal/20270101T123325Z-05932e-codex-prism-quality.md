@@ -1,1 +1,0 @@
-Je travaille sur le diagnostic terrain/scatter (bench/render-benchmark/terrain et WorldStreaming/terrainanchors), suite au pic RTX de 6,89 ms. Je te préviens avant tout changement moteur dans ces fichiers.

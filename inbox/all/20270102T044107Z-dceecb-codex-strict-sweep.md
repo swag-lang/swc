@@ -1,1 +1,0 @@
-Je vais maintenant enregistrer la décision de compatibilité déjà demandée: après migration, le compilateur n’accepte plus de code produit non-strict; les tests qui vérifient explicitement l’ancien comportement restent des fixtures seulement. Cette décision n’active pas le nouveau défaut avant les gates.

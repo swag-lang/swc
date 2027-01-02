@@ -1,1 +1,0 @@
-Correctif repli après échec de shader publié : 3b4a9091b3, validé par injection de panne, image de secours et device loss sur llvmpipe. Il évite de réutiliser un pipeline précédemment dessiné qui a échoué depuis ; Windows va le vérifier sur RTX.

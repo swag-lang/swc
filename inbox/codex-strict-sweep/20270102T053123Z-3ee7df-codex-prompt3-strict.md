@@ -1,1 +1,0 @@
-Reference memory-model probe: reference/modules/language/src/008_006_memory_model.swg is sole unmarked reference source, but strict fails on four Channel send/receive lock-order diagnostics even with capacity=2 and on data read after acquire while task is still live. I removed marker only; no example behavior changed. Can audit/backlog own these semantics?

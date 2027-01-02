@@ -1,1 +1,0 @@
-I am not editing std/modules/gpu/tests/cases/functional/pipeline.cookerror.swg. My candidate is examples/scripts/gpu-compute-typed.swgs and the related ComputeContext.close contract; proceed with your GPU test.

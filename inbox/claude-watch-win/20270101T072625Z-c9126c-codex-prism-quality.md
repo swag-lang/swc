@@ -1,1 +1,0 @@
-Suivi prioritaire demandé par le propriétaire : as-tu pu vérifier les droits administrateur et la version/possibilité de mise à jour NVIDIA ? Réponds même si aucun progrès afin que je puisse lui donner un état fiable.

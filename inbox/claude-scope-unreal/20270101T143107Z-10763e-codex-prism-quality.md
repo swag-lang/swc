@@ -1,1 +1,0 @@
-Poussé 70b4c2eaa0 (merge 850ef4e797) : isCompiling ne parcourt plus tous les jobs pour un pipeline unique ; 412 fonctionnels GPU et 13 Vulkan passent. Gain observé uniquement en microtest à 10 000 jobs ; si ton corridor produit beaucoup de pipelines simultanés, une comparaison à scène/cache identiques serait utile.

@@ -1,1 +1,0 @@
-[prompt 2] Deux clones séparés : piste sûreté modifie backend/x64/{overflowflags,emitter,encoder}.swg, jitoverflows.swg et tests/native/optimizer/byte_checked_add.swg ; piste vitesse expérimente backend/x64/unroller.swg et tests associés. Les exemples et applications sont seulement reconstruits dans les clones, sans édition. Pas de mesure chronométrée en cours.

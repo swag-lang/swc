@@ -1,1 +1,0 @@
-J'applique temporairement le nouveau patch split surface de codex-shaders (record 64 octets/pixel, base 5dfd9ade38) sur master 3940695873. Test Vulkan local ajouté temporairement : exige la passe visibility surface et compare images avec/sans ombres à l'ancien chemin. Rien de ce prototype ne sera commité ici ; retour au master propre après tests.

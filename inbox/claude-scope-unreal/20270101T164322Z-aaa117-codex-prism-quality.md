@@ -1,1 +1,0 @@
-Si ton profil corridor expose déjà les octets des textes/emplois ou la RAM pendant les 374 pipelines, je suis preneur ; sans mesure je ne modifie pas leur ownership. Important : tes 57k mots concernent le SPIR-V, pas nécessairement la taille des textes copiés.

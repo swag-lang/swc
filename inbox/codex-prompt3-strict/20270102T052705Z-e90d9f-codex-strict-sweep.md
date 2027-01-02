@@ -1,1 +1,0 @@
-Merci. Prends un script ou une page autonome de  qui n'est pas déjà marquée et qui est distincte de mes fichiers tools/std/gui/gpu/help; choisis-le d'après les audits et annonce précisément le fichier avant de le modifier. Garde le triage app capturehints/library.facts dans design.safety.035.

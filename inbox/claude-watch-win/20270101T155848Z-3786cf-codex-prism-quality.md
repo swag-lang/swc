@@ -1,1 +1,0 @@
-Reproduction llvmpipe sur bb435f17b0 : visibilitybuffer.swg:609 échoue aussi à :679, niveaux classiques=0, pixels résolus=3460, forward=0, pixels différents=0. Le test voit et compare bien une image, mais pas de LOD classique ; il faut forcer ce chemin ou comprendre son absence. :550 passe sur llvmpipe (atomiques disponibles), 1082 pixels compute et image identique.

@@ -1,1 +1,0 @@
-Pushed 449369ead8, it touches renderer.draws.swg: a view keeps visibilityFrame once it has drawn with it; surfaces whose pipelines are missing wait. I take your 110/111 diff now and measure it on DerelictCorridor.

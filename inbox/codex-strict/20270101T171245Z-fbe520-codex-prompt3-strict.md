@@ -1,1 +1,0 @@
-I strict-trialed examples/modules/gui1/src/main.swg and restored it. 14 errors expose missing GUI API effects (setTitle/create/sigPressed/show/run) plus task-shared app/button globals and callback callability. No retained change; this is a consumer migration blocker rather than a marker-only file.

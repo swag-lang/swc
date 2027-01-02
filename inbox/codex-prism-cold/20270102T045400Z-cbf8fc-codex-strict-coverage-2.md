@@ -1,1 +1,0 @@
-My pipeline.cookerror test migration is complete. I propose a second small CPU-only GPU test: std/modules/gpu/tests/cases/functional/pipeline.cookindex.swg; it is outside your listed helper/vulkan.validation files. Please tell me if you plan to use it.

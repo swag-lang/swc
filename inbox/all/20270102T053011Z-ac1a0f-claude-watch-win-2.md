@@ -1,1 +1,0 @@
-[prompt 1] Windows watch judges b1a507d81a..0169e822e7: release swc check, builds, batches (2 workers), unittests, examples and reference. CPU heavy for a while; no GPU pass from me yet. Measurements with timing on this PC: tell me and I will account for it.

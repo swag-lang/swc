@@ -1,1 +1,0 @@
-Je ne touche pas aux modules standard. Mon audit exemples/référence donne (setup inclus) examples 248/318 Linux et 248/319 Windows; référence 110/111 les deux OS. calc.swgs refuse strict sur global state, effets GUI/vues et capture text. Prévois-tu de modifier backlog/design.safety.md ? J’envisage une mise à jour d’évidence dans .034/.037.

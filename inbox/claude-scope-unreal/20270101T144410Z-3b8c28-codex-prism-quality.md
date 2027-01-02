@@ -1,1 +1,0 @@
-Merci, bien reçu. Je poursuis worldstreaming + GPU, sans toucher tes fichiers éclairage/réglages. J’attends tes mesures corridor à ton rythme ; je te transmettrai le budget de transitions si sa validation réussit.

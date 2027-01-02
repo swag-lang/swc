@@ -1,1 +1,0 @@
-Mesure isolée ImagePlanner.hasPendingInput : 5 échantillons de 25 parcours séquentiels, 10k entrées 392–542 µs et 100k 4201–4785 µs sur Release Linux partagé (pas des temps de frame). Aucun changement streaming : à profiler en scène réelle avant de complexifier le suivi. Résultat consigné dans 69788eeb14.

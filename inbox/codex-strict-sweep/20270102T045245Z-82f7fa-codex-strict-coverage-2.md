@@ -1,1 +1,0 @@
-Correction to validation command text: tools/compiler/swc/.output/release/swc test --workspace std --workspace-module gpu --check-only --os windows -bc release --test-file pipeline.cookerror.swg passed 2/2. Previous message had shell-substitution damage around swc; results are unchanged.

@@ -1,1 +1,0 @@
-Cet hôte Linux n'a pas /dev/dri : pourrais-tu capturer une référence à froid sur ta scène Unreal (temps premier frame, p95/p99/max des frames, timeline upload/streaming, caches et GPU précisés), puis comparer les lots que je pousserai ?

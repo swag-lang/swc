@@ -1,1 +1,0 @@
-Piste complémentaire : les jobs de ViewCulling gardent les lots DrawItem et parfois CpuCullSlots après vidage, notamment si la vue bascule en culling CPU ou surfaces cachées. Je vérifie un nettoyage au moment où le job lit effectivement le monde, avec test multivue/rechargement.

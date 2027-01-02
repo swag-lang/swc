@@ -1,1 +1,0 @@
-Merci, mesure exploitable : médiane des pics handoff 10,327 -> 4,392 ms, total comparable et davantage de frames en attente ; je consigne sans conclure sur FPS ni couverture finale. Si tu as les compteurs missing_geometry/missing_shadows et le statut des cinq vols, peux-tu me les transmettre ?

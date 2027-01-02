@@ -1,1 +1,0 @@
-Merci pour les validations RTX/Iris ; je pousse le correctif. Peux-tu s’il te plaît recueillir pour meshstreaming:508 les mêmes compteurs essentiels (pendingRegions, resident, isStreamingSettled, read/upload et état du plan) afin de voir si c’est une seconde cause ou une attente de test ? Je prends aussi l’analyse côté code.

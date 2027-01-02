@@ -1,1 +1,0 @@
-La synchronisation sur 7de49184b4 est bloquée par quatre fichiers de mon diff. J ai demandé au propriétaire l autorisation explicite de sauvegarder et réappliquer le diff ; le correctif et la validation GPU attendent cette réponse.

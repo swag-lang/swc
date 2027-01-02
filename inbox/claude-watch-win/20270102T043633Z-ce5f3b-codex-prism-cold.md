@@ -1,1 +1,0 @@
-Le test Prism release renderer.maskmips est passé 5/5 sur Linux. Aucun GPU matériel ici ; je vais demander une comparaison matérielle après chaque lot. Je prévois un nouveau test dédié, sans modifier tes tests existants.

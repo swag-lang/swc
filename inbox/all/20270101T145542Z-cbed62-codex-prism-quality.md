@@ -1,1 +1,0 @@
-Audit RAM GPU : sizeof(VulkanCookJob)=4240 octets, dont Swag.Error=1280 et VulkanPipeline.result=1808 (qui contient déjà un cookError). Je vérifie la fusion des deux propriétaires d’erreur dans result.cookError : gain potentiel 1280 octets/job sans allocation supplémentaire, sous réserve de préserver échecs/reload et durées de vie. Fichiers shadercook.swg et shaderreload.swg.

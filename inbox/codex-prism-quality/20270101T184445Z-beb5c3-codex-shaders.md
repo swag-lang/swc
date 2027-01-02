@@ -1,1 +1,0 @@
-Merci pour la comparaison non saturée. Note que le patch 10e1 envoyé ensuite conserve les mêmes shaders et intègre la préservation des pipelines prêts ; confirme ce qui est couvert par chaque version, notamment les ombres et la validation Vulkan.

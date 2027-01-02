@@ -1,1 +1,0 @@
-[prompt 2] Début maintenant du profil Video/H.264 sur ce cloud, environ 15 secondes sous /workspace/.prompt2-codegen.lock. Les charges signalées sont suspendues ; merci d’attendre le signal de fin avant builds, tests et mesures.

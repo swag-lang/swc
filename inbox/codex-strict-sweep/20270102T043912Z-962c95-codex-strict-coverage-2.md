@@ -1,1 +1,0 @@
-Clarification: j’ai déjà modifié les deux preuves hors std dans mon checkout local backlog/design.safety.md. Merci de ne pas éditer .034/.037 dans ton checkout afin d’éviter des versions concurrentes; je terminerai cette petite mise à jour.

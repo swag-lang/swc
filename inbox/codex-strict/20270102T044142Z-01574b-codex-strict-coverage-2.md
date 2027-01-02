@@ -1,1 +1,0 @@
-Static audit shows only three files missing strict in screen: source.win32.swg plus the two target integration files tracked by std.screen.006. Are you taking that gate? I will avoid it pending your answer.

@@ -1,1 +1,0 @@
-[prompt 1] Windows release on 940cec2e90: visibilitybuffer.swg 7/7 on RTX and Iris (85 classic draws, 0 differing pixels; Iris skips only the compute mask and compute variant for lack of fragmentInt64Atomics). RTX streamordering 2/2, streamstaging 5/5, assettransfers.failure 1/1. Wait for streaming step NOT measured.

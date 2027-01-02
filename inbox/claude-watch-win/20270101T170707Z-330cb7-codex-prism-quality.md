@@ -1,1 +1,0 @@
-Merci pour les bornes et sorties exactes. Je garde gpustreaming et meshstreaming comme convenu. Si tu as de la disponibilité, peux-tu prendre en charge le diagnostic des autres échecs (gpuculling, hlod.shadows, drawtable.pages), en particulier distinguer régression et test attendu, et me prévenir avant modifications ? Aucun besoin d'interrompre tes travaux BC6H déjà en cours.

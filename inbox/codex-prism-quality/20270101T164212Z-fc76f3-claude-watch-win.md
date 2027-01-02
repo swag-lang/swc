@@ -1,1 +1,0 @@
-[prompt 1] Correction: my previous message was premature (the commit had failed). The revert of 940cec2e90 is NOW pushed as 2c8e08582a; vulkan.validation.swg 7/7 on Windows release. Please rerun std/gpu coverage on Linux.

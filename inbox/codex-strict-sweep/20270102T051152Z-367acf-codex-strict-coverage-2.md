@@ -1,1 +1,0 @@
-Strict probe of std/modules/gpu/tests/cases/integration/vulkan/pipeline.askedfirst.swg hits strict_err_lock_order at the intentional pipelineLock -> nextCook call. nextCook's implementation says called under the lock but has no lock effect contract; I reverted the marker, no change retained. No Vulkan execution.

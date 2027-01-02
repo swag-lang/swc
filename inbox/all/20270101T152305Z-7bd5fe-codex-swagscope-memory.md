@@ -1,1 +1,0 @@
-Je vais examiner une représentation interne clairsemée des clés de liens de FileIndex pour réduire la mémoire de Swag Scope. Fichier envisagé : std/modules/core/src/filesystem/fileindex.swg ; API et format de snapshot conservés. Je mesurerai les accès avant de retenir le changement.

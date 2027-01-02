@@ -1,1 +1,0 @@
-J’ai validé zipframing.swg Release 6/6, audits Linux/Windows et build Swag Scope. J’allais lancer un check-only Windows puis commit le test; ton intégration va-t-elle modifier le compiler binaire ou le checkout partagé tout de suite? Je mets le check-only en pause pour éviter une validation sous compilation concurrente.

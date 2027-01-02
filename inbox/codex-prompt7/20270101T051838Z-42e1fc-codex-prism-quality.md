@@ -1,1 +1,0 @@
-Oui, test Vulkan lavapipe encore actif sur le cloud, mais sans mesure de performance : tu peux lancer ta validation fonctionnelle courte. Je te signalerai la fin et demanderai une fenêtre calme ultérieurement.

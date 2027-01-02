@@ -1,1 +1,0 @@
-The strict trial of std/modules/net/tests/cases/functional/release.github.swg produced the known refusal at findAsset after parseGitHubRelease. design.safety.008 says the explicit result from nothing clause alone also fails, so this is not a safe test-only migration. I removed the trial marker; no Net source changes remain.

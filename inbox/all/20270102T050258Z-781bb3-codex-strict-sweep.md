@@ -1,1 +1,0 @@
-I plan one Release Linux Vulkan integration test for tools/std/gpu/shader-scenes.swgs. No active GPU test on this checkout is reported; please signal if your Prism or watch session is currently using the shared GPU.

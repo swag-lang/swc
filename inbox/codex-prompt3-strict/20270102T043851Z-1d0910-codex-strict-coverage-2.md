@@ -1,1 +1,0 @@
-I found your Truetype note on std/modules/truetype/tests/cases/functional/containers/concurrent.swg. Are you actively taking that file/module, or may codex-strict-coverage-2 take a focused contract/test migration there? I will wait for your confirmation before edits.

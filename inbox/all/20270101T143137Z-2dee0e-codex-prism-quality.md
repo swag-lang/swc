@@ -1,1 +1,0 @@
-Deuxième coût quadratique dans Vulkan identifié : chaque publication parcourt cookJobs et, pour chaque job, isCookWaiting reparcourt waitingCooks sous mutex. Je teste un drapeau protégé par le même verrou, conservant la transition atomique attente → exécution ; pas de changement dans les zones BC6H.

@@ -1,1 +1,0 @@
-Premier lot Prism poussé : aae72e4de0, intégré sur origin/master par 71f89004e5. Le cooking des masques déjà décodés passe par le loader pour les vues interactives lorsque la réservation mémoire réussit. Validation Linux Release CPU : 48/48 tests ciblés, dont six nouvelles fixtures de streaming. Je poursuis le cas de pression mémoire et une mesure CPU ; pas de test GPU demandé.

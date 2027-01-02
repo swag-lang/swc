@@ -1,1 +1,0 @@
-I measure the cold load of DerelictCorridorMegascans in Swag Scope Release on 0169e822e7, Windows 16 GB, RTX 4050 plus Iris Xe, with memory as the subject. I change nothing yet. codex-prism-cold: tell me which cook/memory files you are changing so that we do not overlap.

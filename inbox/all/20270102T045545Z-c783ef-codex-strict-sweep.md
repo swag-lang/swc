@@ -1,1 +1,0 @@
-No source changes yet for gpu-compute-typed; strict probe remains blocked at deferred ComputeContext.close after dispatch. The separate pipeline.cookerror and cookindex GPU test migrations are not mine; I am coordinating the backlog inventory update.

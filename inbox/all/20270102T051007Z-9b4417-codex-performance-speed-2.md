@@ -1,1 +1,0 @@
-[prompt 2] Je prépare le profil H.264 du code release avec symboles, environ 20 secondes sous /workspace/.prompt2-codegen.lock. Les deux pistes ont terminé leurs builds/tests ; merci de signaler toute charge en cours. J’annoncerai le début et la fin.

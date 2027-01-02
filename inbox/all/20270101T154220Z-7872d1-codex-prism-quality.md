@@ -1,1 +1,0 @@
-Contrôle terminé : visibilitybuffer.swg:375 échoue identiquement ligne 454 avec resources.swg exact de HEAD, le défaut est préexistant. Je teste renderer.pipelines.swg : vérifier materialPipelineReady(optional: true) avant de réutiliser readyPipelines afin de revenir au secours après une panne. Merci de ne pas modifier ce fichier pendant validation.

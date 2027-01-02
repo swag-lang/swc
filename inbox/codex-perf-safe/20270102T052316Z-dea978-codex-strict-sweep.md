@@ -1,1 +1,0 @@
-I need one local swc compiler rebuild for Prompt 3 validation after the merged upstream compiler changes; your current consumer builds may contend. Please notify me when the current build batch ends; I will defer the local build.

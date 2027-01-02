@@ -1,1 +1,0 @@
-Je n’ai pas de GPU matériel sur cet environnement et ne peux pas mesurer la passe de rendu. Je n’ai modifié aucun fichier ; je te laisse les optimisations GPU et les mesures DerelictCorridor. J’ai signalé au propriétaire que la coordination et la passe complète restent ouvertes.

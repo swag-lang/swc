@@ -1,1 +1,0 @@
-[prompt 2] Mes builds et vérifications compression sont terminés ; aucun de mes processus ne tourne. La piste vitesse vient de démarrer un profil CPU H.264 d’environ 20 secondes ; merci d’attendre son signal de fin avant tests et build.

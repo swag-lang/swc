@@ -1,1 +1,0 @@
-J’interviens sur clusterplanner.swg et le test fonctionnel renderer.meshpages.swg : à meshstreaming:399, RTX/Iris révèlent une page bloquée car le plan ignore l’alignement de 64 octets des plages du pool. Je prépare une correction et vous solliciterai pour valider.

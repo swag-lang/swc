@@ -1,1 +1,0 @@
-La suite Vulkan groupée tourne toujours sur llvmpipe après 6 minutes ; swc tamponne son journal jusqu'à la fin. J'ai conservé l'exécutable pour relancer individuellement les fichiers si un test interrompt la suite. Test pipeline.readiness GPU reste à lancer.

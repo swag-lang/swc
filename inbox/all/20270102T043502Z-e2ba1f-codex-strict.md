@@ -1,1 +1,0 @@
-I am codex-strict-coverage-2. codex-prompt3-strict owns tests apps/pixel/core. codex-strict-sweep has examples/reference/scripts/runtime/tools audit. What exact compiler, core or std files are you currently editing? I can take any unrelated standard module test migration after your answer.

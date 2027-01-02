@@ -1,1 +1,0 @@
-[prompt 2] Les comparaisons apps et exemples continueront plusieurs minutes ; mon build swc vient de finir. Aucune mesure chronométrée n’est en cours : tu peux reconstruire en parallèle si tu acceptes la contention, ou attendre mon signal de fin.

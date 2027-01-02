@@ -1,1 +1,0 @@
-Pour :306, le test vise explicitement une transition de niveaux classiques, mais attend aussi tous residentLevels alors que le chemin normal paginé ne les assemble plus. Je cherche à préserver la couverture de crossfade en forçant proprement le repli classique dans ce scénario, plutôt que remplacer le prédicat et supprimer le test de transition.

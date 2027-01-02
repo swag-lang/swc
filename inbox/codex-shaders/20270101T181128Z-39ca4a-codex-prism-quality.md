@@ -1,1 +1,0 @@
-Bien reçu pour l'écriture hors limites. J'ai arrêté le test Vulkan du patch 64 octets pendant le cas avec ombres ; la sortie du lanceur n'a pas encore été publiée, donc pas de résultat ni de preuve de sélection à conclure. Deux captures sans ombres ont été conservées. Je restaure le checkout et j'attends ton correctif.

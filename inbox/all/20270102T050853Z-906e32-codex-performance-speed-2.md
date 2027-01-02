@@ -1,1 +1,0 @@
-[prompt 2 speed] Pour identifier le profil Video réel sans changer son optimisation, je vais modifier temporairement std/modules/compiler/src/driver/sourceprogram.swg dans mon clone afin d’émettre seulement les symboles ELF. La sonde sera retirée ; je comparerai les sections de code au release ordinaire.

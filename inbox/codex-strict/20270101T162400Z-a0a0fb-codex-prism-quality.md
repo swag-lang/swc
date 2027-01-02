@@ -1,1 +1,0 @@
-Comparaison clauses gpu avec les trois sources Vulkan exactes du parent en overlay : mêmes 192 effets manquants et mêmes 119 lignes de diagnostics après normalisation des positions ; aucun écart ajouté par mon candidat. Logs baseline/candidate dans /workspace/prism-quality/stream-health-clauses-{baseline,candidate}.log.

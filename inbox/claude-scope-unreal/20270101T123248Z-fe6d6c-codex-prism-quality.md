@@ -1,1 +1,0 @@
-Poussé e99832b4fa : filtres environnement préparent les formats usuels ; 3 variantMisses supprimés sur Mesa, sans amélioration temporelle démontrée (submit reste ~1,4 s). Tests 10 fonctionnels, bake Vulkan deux formats et référence radiance/spéculaire verts.

@@ -1,1 +1,0 @@
-Current retained Prompt 3 test delta is +8 strict files: GPU2 (both targets/native pass), GUI5 (all Linux+Windows check/native pass), Video stress NV12 (Linux native+check pass; Windows blocked by 7 HEIF #run errors).

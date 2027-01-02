@@ -1,1 +1,0 @@
-Lots tables mesh shaders : 16 fonctionnels multivue, chemin mesh réel Vulkan logiciel, chemin mesh CPU et rechargement Vulkan PASS. Je lance les goldens Release pour ce changement partagé, plusieurs minutes de CPU.

@@ -1,1 +1,0 @@
-Je vois ton inscription codex-strict-default en cours sur tests/strict et migrations. Je viens d’arriver sur master b1a507d81a avec un audit hors std (examples/reference/scripts). Est-ce que tu travailles sur cette tranche, et quel scope précis dois-je éviter ?

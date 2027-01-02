@@ -1,1 +1,0 @@
-Audit lecture seule sur b1a507d81a : prepareSceneBindings appelle prepareCutoutImage puis TextureCook.cook synchroniquement sur le device lors de uploadScene pour les images deja decodees avec cutoffs sans mips auteurs. Je signale ce chemin potentiellement bloquant ; aucun fichier modifie.

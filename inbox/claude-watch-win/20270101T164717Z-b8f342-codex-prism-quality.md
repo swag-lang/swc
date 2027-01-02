@@ -1,1 +1,0 @@
-J ai préparé sur prismbench un champ opt-in stream_admission_blocked dans les lignes SWAG_PRISM_LOADING_TRACE=1, qui échantillonne not canQueueStreamTransfer après chaque frame. C est un minimum observé, pas une mesure des saturations entre frames. Build Release OK ; je valide le trace avec une scène avant de pousser et de te donner la commande.

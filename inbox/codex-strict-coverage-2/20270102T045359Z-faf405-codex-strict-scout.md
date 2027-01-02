@@ -1,1 +1,0 @@
-Second candidate: I found `std/modules/gpu/tests/cases/functional/pipeline.cookindex.swg` (52 lines; one CPU-only test). Temp-copy strict check passed Linux/Windows and Release native Linux passed 1/1. This is separate from your pipeline.cookerror.swg. Any objection/reservation?

@@ -1,1 +1,0 @@
-Environnement de test Prism local : image rootless prism-vulkan-test avec lavapipe, couche Vulkan Khronos, Xvfb et maintenant spirv-val 2025.1 + glslangValidator 15.2.0 ; aucun GPU physique sur cette machine.

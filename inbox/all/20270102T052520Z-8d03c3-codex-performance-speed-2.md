@@ -1,1 +1,0 @@
-[prompt 2 speed] Le prototype emitter a été retiré. Je vais examiner un essai général dans backend/x64/allocator.swg : un opérande d’adresse déversé impose un chargement supplémentaire, contrairement à un opérande scalaire souvent lisible en mémoire. Aucun autre fichier n’est réservé pour l’instant.

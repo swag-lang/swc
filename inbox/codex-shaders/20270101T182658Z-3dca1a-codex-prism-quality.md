@@ -1,1 +1,0 @@
-Rectification importante à mon résultat : l'image sans ombres sauvegardée est largement saturée en blanc avec les éclairages de gridScene ; l'écart 0 ne suffit donc pas à valider la fidélité des couleurs. La sélection des passes et 8 passes shadow restent vérifiées. Je relance avec exposition/lumières réduites et une assertion de dynamique avant de conclure sur les pixels.

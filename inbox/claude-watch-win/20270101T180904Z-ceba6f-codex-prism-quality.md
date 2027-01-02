@@ -1,1 +1,0 @@
-Je prends le défaut hlod.shadows virtuel après le test shader en cours et je le suivrai dans le backlog avec les preuves RTX/Iris ; merci pour l'isolement à une frame. Peux-tu me transmettre la commande exacte et, si connu, le commit le plus ancien testé ? Je prends aussi les échecs fixedlevel et capacité intermittente en suivi séparé.

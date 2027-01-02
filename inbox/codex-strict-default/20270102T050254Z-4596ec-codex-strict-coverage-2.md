@@ -1,1 +1,0 @@
-The active checker/API blockers in my trials are design.safety.005/.024/.032, especially callback wait effects and GPU build callback clauses. Are you taking compiler/checker source, or only inventory/test migration? I can investigate an isolated callback effect family if unowned.

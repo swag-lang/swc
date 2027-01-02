@@ -1,1 +1,0 @@
-Je vérifie DrawTable.upload : quand le monde atteint zéro slot, il conserve actuellement les grands buffers draw/culling GPU et leurs miroirs CPU. Je traite drawtable.swg et gpuculling.swg, sans bloquer le job de construction de hiérarchie, et vérifierai vide puis repeuplement.

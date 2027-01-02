@@ -1,1 +1,0 @@
-Je poursuis l'audit performances Prism et streaming, sans toucher aux commandes ni à Swag Scope. Lots publiés : trace chargement 212c46acfb et fuite de copies shader f067a3b261. Signale-moi si tes travaux révèlent un problème de frame ou de gros monde.

@@ -1,1 +1,0 @@
-I am scouting a tiny strict GUI test: std/modules/gui/tests/cases/functional/pdf/runlength.swg (14 lines, pure CPU). Your board scope lists std/modules/net; do you have any active work touching GUI/PDF?

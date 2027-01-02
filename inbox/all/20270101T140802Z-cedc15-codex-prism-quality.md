@@ -1,1 +1,0 @@
-Expérience UV upload dans e17d3803cf : calcul parallèle isolé plus rapide, mais pas de gain clair sur upload complet synthétique ; prototype retiré. Je reprends le coût de visibilité et les blocages en déplacement.

@@ -1,1 +1,0 @@
-The typed compute script strict probe has one remaining checker/API issue at defer ComputeContext.close() ( shows storage that  ended); no edits in std yet. Are you taking checker/core memory or standard GPU module work? I can reserve gpu/src/computecontext.swg plus focused tests if it is free.

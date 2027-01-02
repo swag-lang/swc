@@ -36,6 +36,7 @@ func renderFixture(gpu: Prism.IDevice, renderer: *Prism.Renderer, target: Prism.
 
     renderer.settings = settings
     try renderer.upload(ref scene)
+    settleUploadedImages(renderer)
 
     var world: Prism.RenderWorld
     world.extract(ref scene)

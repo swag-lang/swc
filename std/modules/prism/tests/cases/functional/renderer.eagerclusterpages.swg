@@ -209,6 +209,7 @@ func checkEagerClusterCook(rawPages: bool)
                                                cook: {directory: directory, textures: false, environments: false}})
     let original = texturedSquare({})
     expect renderer.upload(ref original)
+    settleUploadedImages(ref renderer)
     let vertices = renderer.primitives[0].vertices
     let live     = device.liveCount()
 

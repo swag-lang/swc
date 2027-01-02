@@ -45,6 +45,7 @@ func renderGi(gpu: Prism.IDevice, name: string, size: u32, settings: Prism.Rende
     renderer.settings = settings
     try renderer.setEnvironment(giSky(), GiSkyOptions)
     try renderer.upload(ref scene)
+    settleUploadedImages(ref renderer)
     var world: Prism.RenderWorld
     world.extract(ref scene)
     var camera: Prism.OrbitCamera

@@ -951,6 +951,7 @@ func dumpScene(title: string, scene: *Scene, settings: RenderSettings, run: Grap
     var renderer     = try Renderer.create(gpu, {cook: {enabled: false}})
     renderer.settings = settings
     try renderer.upload(scene)
+    settleUploadedImages(ref renderer)
     var world: RenderWorld
     world.extract(scene)
     var camera: OrbitCamera

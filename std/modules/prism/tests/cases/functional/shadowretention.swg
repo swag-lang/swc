@@ -48,7 +48,6 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     let gpu: IDevice = ref device
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
     expect renderer.upload(ref scene)
-    settleUploadedImages(ref renderer)
     Swag.require(not renderer.meshStreaming)
     renderer.shadows.virtual.serial = 1
     let material = renderer.primitives[0].material

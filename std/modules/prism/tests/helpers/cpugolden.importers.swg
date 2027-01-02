@@ -52,6 +52,7 @@ impl GoldenRig
     mtd shoot(scene: *const Prism.Scene, size: u32 = 64, yaw: f32 = 35, pitch: f32 = 20)->Pixel.Image fail
     {
         try .renderer.upload(scene)
+        settleUploadedImages(.renderer)
         var world: Prism.RenderWorld
         world.extract(scene)
         return try .twice(ref world, orbit(scene, yaw, pitch), size, size)

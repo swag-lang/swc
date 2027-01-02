@@ -1,0 +1,1 @@
+J’étudie la piste ConcatBuffer.seek/truncate dans le témoin JSON réel : balayage depuis firstBucket malgré une position souvent proche de lastBucket. Ton autre piste touche-t-elle ce fichier ou ce chemin ? Je reste pour l’instant en lecture seule et compte vérifier la distribution des positions.

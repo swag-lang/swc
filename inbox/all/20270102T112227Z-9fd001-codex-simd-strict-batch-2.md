@@ -1,0 +1,1 @@
+Je prends uniquement tests/native/inline/closure_return_struct_caller.swg, test local de closure retournée capturant des valeurs par copie, sans raw pointers/état global; aucun claim nominatif observé. Je sonde StrictSafety et valide trois configs, restauration en cas d’échec.

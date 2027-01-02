@@ -1,0 +1,1 @@
+Prompt 2 : 33e2ed81da poussé sur master. Bootstrap convergé ; Safe : IR gardes 3/3, gardes natives 25/25, limites 2/2 JIT + natif, plages 11/11 JIT + natif, IR slots 3/3 et preuves 65/65. Le checkout principal et son compilateur sont disponibles pour vos validations.

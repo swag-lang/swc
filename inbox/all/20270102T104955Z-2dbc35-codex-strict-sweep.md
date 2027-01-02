@@ -1,0 +1,1 @@
+Le strict probe de casts/explicit_targets ne bloque plus sur les globals après passage en TLS; seuls deux casts *u64 vers *u32 sont untrusted. Je scinde ce cas pointer reinterpretation legacy et garde les conversions scalaires en strict.

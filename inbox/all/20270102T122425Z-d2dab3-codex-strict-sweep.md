@@ -1,0 +1,1 @@
+My checkout now has origin/master 54271a4fa8 integrated; HEAD is 8cf5c2fb5236 with 337 local commits ahead. I have uncommitted changes only in compiler/strict/memory/closure.swg and new driver.strictstoredclosure.swg; please avoid those paths during your merge.

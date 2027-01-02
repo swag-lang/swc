@@ -173,11 +173,38 @@ func place(scene: *Scene, primitive: #move Primitive)
     scene.meshes.add(#move mesh)
 }
 
+// Waits for authored decoded images, whose pixel values the renderer tests inspect.
+func finishDecodedTextures(renderer: *Renderer)
+{
+    Threading.waitUntil("the decoded textures are published", func|renderer|()->bool
+    {
+        let images = renderer.imageStreaming
+        if not images
+        {
+            return true
+        }
+
+        var pending = false
+        for image in images.images where image.decodedImage and image.stage != .Idle
+        {
+            pending = true
+            break
+        }
+
+        if pending
+        {
+            discard expect renderer.serviceStreaming()
+        }
+        return not pending
+    })
+}
+
 // Uploads `scene` on `device`, extracts its render world, and renders it once into a new target.
 func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 {
     let gpu: IDevice = device
     expect renderer.upload(scene)
+    finishDecodedTextures(renderer)
     var world: RenderWorld
     world.extract(scene)
     let target = expect gpu.createTarget({width: 8, height: 8})
@@ -581,6 +608,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     expect renderer.upload(ref scene)
+    finishDecodedTextures(ref renderer)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     renderer.finishFrames()
     let old = recordedDraws(device)[0]
@@ -608,6 +636,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
 
     expect renderer.upload(ref replacement)
     Swag.require(not device.owns(old.vertices, .Buffer) and not device.owns(oldIndices.id, .Buffer))
+    finishDecodedTextures(ref renderer)
     world.extract(ref replacement)
     camera.fit(replacement.bounds())
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
@@ -615,8 +644,8 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     Swag.require(after.count == 2 and after[0].textures[map] != after[1].textures[map])
 }
 
-// A rejected second material texture must leave the active geometry and bindings drawable.
-// A retry installs the replacement and retires the previous scene.
+// Device pressure keeps a replacement scene on neutral textures until its
+// decoded images can be published. A retry installs both real textures.
 #test
 {
     var device: RecordingDevice
@@ -631,48 +660,26 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     expect renderer.upload(ref scene)
+    finishDecodedTextures(ref renderer)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     renderer.finishFrames()
-    let before = recordedDraws(device)
-    Swag.require(before.count == 1)
-    let old = before[0]
     let map = unit(.BaseColor)
-    let count = device.liveCount()
-    let createdTextures = device.textures.count
-    let createdSamplers = device.samplerIds.count
 
     var replacement = texturedSquares(2, {magFilter: .Linear})
     replacement.images.add(Pixel.Image.create(4, 4, .RGBA8))
     replacement.images.add(Pixel.Image.create(8, 8, .RGBA8))
-    device.textureQuota = 1
-    requireError(try renderer.upload(ref replacement), message: "the recording device is out of texture memory")
-    Swag.require(device.textures.count == createdTextures + 1 and device.samplerIds.count == createdSamplers + 1)
-    let abandonedTexture = device.textures.back().id
-    let abandonedSampler = device.samplerIds.back()
-    Swag.check(not device.owns(abandonedTexture, .Texture) and not device.owns(abandonedSampler, .Sampler))
-    for entry in device.tables[cast(u32, DescriptorKind.Texture)]
-    {
-        Swag.check(entry.id != abandonedTexture, "a failed replacement kept an image descriptor")
-    }
-
-    for entry in device.tables[cast(u32, DescriptorKind.Sampler)]
-    {
-        Swag.check(entry.id != abandonedSampler, "a failed replacement kept a sampler descriptor")
-    }
-
-    Swag.check(device.liveCount() == count, "a failed replacement changed the live resources")
-    Swag.require(device.owns(old.vertices, .Buffer) and device.owns(old.textures[map], .Texture) and
-                 device.owns(old.samplers[map], .Sampler), "a failed replacement discarded the active scene")
-
-    device.textureQuota = Swag.U64.Max
-    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let unchanged = recordedDraws(device)
-    Swag.require(unchanged.count == 1 and unchanged[0].vertices == old.vertices and
-                 unchanged[0].textures[map] == old.textures[map] and unchanged[0].samplers[map] == old.samplers[map])
-
     expect renderer.upload(ref replacement)
-    Swag.require(not device.owns(old.vertices, .Buffer) and not device.owns(old.textures[map], .Texture) and
-                 not device.owns(old.samplers[map], .Sampler))
+    device.textureQuota = 0
+    let images = unwrap renderer.imageStreaming
+    Threading.waitUntil("the replacement textures are ready to publish", func|renderer = ref renderer, images|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return images.images[0].stage == .Whole and images.images[1].stage == .Whole and
+               images.loader.state(images.images[0].whole) == .Ready and images.loader.state(images.images[1].whole) == .Ready
+    })
+    Swag.require(renderer.isImagePlaceholder(renderer.colorEntries[0]) and renderer.isImagePlaceholder(renderer.colorEntries[1]))
+    device.textureQuota = Swag.U64.Max
+    finishDecodedTextures(ref renderer)
     world.extract(ref replacement)
     camera.fit(replacement.bounds())
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})

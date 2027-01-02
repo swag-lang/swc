@@ -539,8 +539,12 @@ internal impl ImageStreaming
         if let source = image.pendingImage
         {
             image.pendingImage = null
+            let cooking = source.cook
             Memory.delete(source)
-            reportViewCook(.activity, .Textures, .Dropped, generation: .cookGeneration)
+            if cooking
+            {
+                reportViewCook(.activity, .Textures, .Dropped, generation: .cookGeneration)
+            }
         }
         .cancelPreparation(image)
         if image.lookupRead.isValid() and image.looking
@@ -573,26 +577,42 @@ internal impl ImageStreaming
         image.pendingImage = null
         image.stage = .Whole
         image.whole = .loader.request({priority: ImageStreaming.TailPriority, cookMemory: memory,
-            profileAsset: image.profileName, profileType: .Texture, profileStage: "Cook decoded texture",
+            profileAsset: image.profileName, profileType: .Texture,
+            profileStage: owned.cook ? "Cook decoded texture" : "Prepare decoded texture",
             skipped: func|owned, activity, generation|(failure: Streaming.RequestFailureKind)
             {
+                let cooking = owned.cook
                 Memory.delete(owned)
-                reportViewCook(activity, .Textures, .Dropped, generation: generation)
-                if failure != .None
+                if cooking
                 {
-                    reportViewCook(activity, .Textures, .Unavailable, generation: generation)
+                    reportViewCook(activity, .Textures, .Dropped, generation: generation)
+                    if failure != .None
+                    {
+                        reportViewCook(activity, .Textures, .Unavailable, generation: generation)
+                    }
                 }
             },
             decode: func|owned, activity, generation|(context: *Streaming.DecodeContext) fail
             {
                 defer Memory.delete(owned)
                 reportViewActivity(activity, .Textures, generation: generation)
+                let source = owned.scene.hasValue() ? ref owned.scene.get()!.images[owned.index] : ref owned.image
+                if not owned.cook
+                {
+                    var pixels = source.convertedSamplesTo(.RGBA8)
+                    pixels.flip()
+                    let head = StreamedLevels{format: .Rgba8, width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
+                    context.output.resize(#sizeof(StreamedLevels))
+                    Memory.copy(unwrap context.output.buffer, ref head, #sizeof(StreamedLevels))
+                    context.output.add(pixels.pixels.toSlice())
+                    return
+                }
+
                 reportViewCook(activity, .Textures, .Started, generation: generation)
                 defer #fail reportTextureCookFailure(context, activity, generation)
                 var cook = TextureCook.create(false, .Rgba8, linearLight: owned.color and not owned.data)
                 cook.splitColor = owned.color and owned.data
                 cook.maskCutoffs = owned.cutoffs
-                let source = owned.scene.hasValue() ? ref owned.scene.get()!.images[owned.index] : ref owned.image
                 var cooked = catch cook.cook(deref source, context: context) as error
                 {
                     reportTextureCookError(context, activity, error, generation)
@@ -1691,7 +1711,10 @@ internal impl Renderer
                 streaming.loader.setStagingReuse(true)
             }
             streaming.active.add(imageIndex)
-            reportViewCook(streaming.activity, .Textures, .Queued, generation: streaming.cookGeneration)
+            if owned.cook
+            {
+                reportViewCook(streaming.activity, .Textures, .Queued, generation: streaming.cookGeneration)
+            }
             deref pending = null
         }
 

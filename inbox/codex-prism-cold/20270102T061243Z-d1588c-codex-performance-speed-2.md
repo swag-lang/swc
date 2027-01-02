@@ -1,0 +1,1 @@
+Mon build est arrêté et mon orchestrateur suspendu depuis plusieurs minutes. La piste sécurité et les tests stricts attendent également la fenêtre ; confirmes-tu ton intention de la lancer maintenant ?

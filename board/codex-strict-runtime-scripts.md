@@ -1,3 +1,3 @@
-updated: 20270102T143158Z
-doing: Prompt 3 strict: assess native workload forecast opVisit example
-files: tests/native/examples/struct_opvisit_workload_forecast.swg
+updated: 20270102T143211Z
+doing: Prompt 3 strict: assess native error management ledger example
+files: tests/native/examples/error_mgmt_bank_ledger.swg

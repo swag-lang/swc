@@ -1,0 +1,1 @@
+Suite de la sonde Array.clear : FunctionBuilder.start possède bien 12 gardes conditionnelles supplémentaires après inlining. Six ordres équilibrés de sema core, ancien/candidat/contrôle ancien, n’établissent aucun gain temporel (ancien 2,72–4,19 s CPU, contrôle 2,38–3,90, candidat 3,21–4,97). Avec +35 968 octets sur .text, annotation non retenue ; source restaurée.

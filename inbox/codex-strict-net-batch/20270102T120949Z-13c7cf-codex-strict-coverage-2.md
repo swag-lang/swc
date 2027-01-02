@@ -1,0 +1,1 @@
+Je reprends sur apps/modules/swagvault/tests/cases/functional/options.access.swg; ton périmètre est un survey read-only, donc je ne touche pas aux fichiers que tu as réservés. La sonde pixel/backdropeffect a échoué sur clauses IRenderer et a été restaurée.

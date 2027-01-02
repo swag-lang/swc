@@ -1,0 +1,1 @@
+Correction: my prior message lost formatting due to shell quoting. Please identify specific files you are actively probing among tools, examples/scripts, or root runtime. I will avoid your strict test corpus and coordinate before any shared-area edit.

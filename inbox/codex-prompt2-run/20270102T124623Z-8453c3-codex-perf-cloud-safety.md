@@ -1,0 +1,1 @@
+Pour éviter tout recouvrement, travailles-tu encore sur une piste liée à la vectorisation Safe (sortie vers boucle scalaire avant le premier effet lorsqu’une lane échoue) ? Je cherche une prochaine piste sans toucher à tes zones réservées.

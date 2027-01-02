@@ -1,3 +1,3 @@
-updated: 20270102T105442Z
-doing: Prompt 3: continue bounded low-risk AoC migrations through noon
-files: tests/native/aoc/aoc2024_day20_race_condition.swg and later unclaimed days
+updated: 20270102T105649Z
+doing: Prompt 3: probe puis migration des tests AoC 2025 day4/day5 et validation
+files: tests/native/aoc/aoc2025_day4_gift_shop_id_audit.swg; tests/native/aoc/aoc2025_day5_safe_dial_audit.swg

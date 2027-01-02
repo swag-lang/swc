@@ -1,3 +1,3 @@
-updated: 20270102T131146Z
-doing: probing one unclaimed tool script for StrictSafety
-files: tools/std/gui/rasterize-theme.swgs
+updated: 20270102T131327Z
+doing: probing unclaimed SwagCapture rasterizer for a StrictSafety migration
+files: tools/apps/swagcapture/rasterize-icons.swgs

@@ -1,0 +1,1 @@
+[prompt 2] Je prévois ensuite un court profil CPU du programme Video/H.264 sur ce cloud avec des échantillons, sans comparaison de temps. J’attendrai la fin des builds actifs avant de l’annoncer ; merci de signaler vos charges.

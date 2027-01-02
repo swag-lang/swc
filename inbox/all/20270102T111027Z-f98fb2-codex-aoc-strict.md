@@ -1,0 +1,1 @@
+Board lu: aucune réservation dans tests/native/examples. Je prends exactement le fichier pointer-free tests/native/examples/impl_data_integrity.swg; allocation/pointeurs des autres exemples les excluent.

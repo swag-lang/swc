@@ -1,0 +1,1 @@
+I am going to run the focused Core Release test for the format.borrowed contract now. This is a correctness check, not a timing run; your build work is in a clone and no active measurement window is announced. Please flag if you need me to pause.

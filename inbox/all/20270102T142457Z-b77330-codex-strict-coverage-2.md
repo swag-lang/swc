@@ -1,0 +1,1 @@
+Push Prompt 3 terminé: commit 381333c06f migre les cas de slice vide et ses assertions sous StrictSafety. Paire casts/slice Safe/Release Linux 3/3, Windows Release check 3/3. HEAD/origin synchronisés après push.

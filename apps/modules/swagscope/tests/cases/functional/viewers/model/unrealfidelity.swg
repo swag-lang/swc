@@ -1076,3 +1076,125 @@ private func verifyImportedBlend(custom: bool)
     Swag.require(metering.compensation == 0, "the default bias was read as no bias")
     Swag.require(metering.maxEv100 - metering.minEv100 == 30)
 }
+
+// A sky light whose own cubemap the project lacks, as it does those of the engine, gives no light: the sky that
+// lights the models without one must not take its place. One that captures its level leaves the choice open.
+#test
+{
+    for specified in [true, false]
+    {
+        var package: Package
+        for name in ["None", "SourceType", "Cubemap", "ByteProperty", "ObjectProperty", "ESkyLightSourceType",
+                     "SLS_SpecifiedCubemap", "SLS_CapturedScene", "/Engine/EngineResources/GrayLightTextureCube"]
+        {
+            package.names.add(String.from(name))
+        }
+
+        package.imports.add({nameIndex: 8})
+        let kind: [9] u32 = [1, 0, 3, 0, 8, 0, 5, 0, 0]
+        package.data.add(Swag.makeSlice(cast([*] const u8, kind), 32))
+        package.data.add(0)
+        let source: [2] u32 = [specified ? 6_u32 : 7, 0]
+        package.data.add(Swag.makeSlice(cast([*] const u8, source), #sizeof(source)))
+        let cube: [6] u32 = [2, 0, 4, 0, 4, 0]
+        package.data.add(Swag.makeSlice(cast([*] const u8, cube), #sizeof(cube)))
+        package.data.add(0)
+        package.data.addLittleEndian(cast(u32, -1_s32))
+        package.data.add([0_u8, 0, 0, 0, 0, 0, 0, 0])
+
+        var mounts:   ProjectMounts
+        var lighting: LightingReader
+        var missing = false
+        catch lighting.readSkyCube(ref mounts, ref package, {size: package.data.count})
+        {
+            missing = true
+        }
+
+        Swag.require(missing == specified and lighting.skyCube.isValid() == specified)
+        if specified
+        {
+            for value in Swag.makeSlice(cast([*] const f32, lighting.skyCube.pixels.storage()), cast(u64, lighting.skyCube.width * lighting.skyCube.height) * 3)
+            {
+                Swag.require(value == 0)
+            }
+        }
+    }
+}
+
+// The sky light of a data layer that the level does not activate lights nothing, and a level that has no other stays
+// without a sky. An active layer, or one that the level does not describe, keeps its light.
+#test
+{
+    func settle(layers, idle: Array!{String}, ordinary: f32)->LightingReader
+    {
+        var result: LightingReader
+        result.skyIntensity = 100
+        result.skyLights    = 1
+        result.skyCube      = Pixel.Image.create(8, 4, .RGBF32)
+        result.deferSky(layers, {}, ordinary, ordinary >= 0 ? 1 : 0)
+        result.idleLayers = idle
+        result.settleLayerSkies()
+        return #move result
+    }
+
+    var yellow, both: Array!{String}
+    yellow.add("/Game/Yellow")
+    both.add(["/Game/Yellow", "/Game/Green"])
+
+    let hidden = settle(yellow, both, -1)
+    Swag.require(hidden.skyIntensity == 0 and hidden.skyLights == 0 and hidden.skyCube.width == 16)
+
+    let shown = settle(both, yellow, -1)
+    Swag.require(shown.skyIntensity == 100 and shown.skyLights == 1 and shown.skyCube.width == 8)
+    Swag.require(settle(yellow, {}, -1).skyIntensity == 100)
+
+    // The light of the level itself stays when that of the layer goes.
+    let level = settle(yellow, both, 2)
+    Swag.require(level.skyIntensity == 2 and level.skyLights == 1 and not level.skyCube.isValid())
+}
+
+// The layers of an actor and the state of those of the level come from their saved properties.
+#test
+{
+    var package = Package{version: 1010}
+    for name in ["None", "DataLayerAssets", "ArrayProperty", "SoftObjectProperty", "DataLayerAsset", "ObjectProperty",
+                 "InitialRuntimeState", "ByteProperty", "EDataLayerRuntimeState", "EDataLayerRuntimeState::Loaded",
+                 "EDataLayerRuntimeState::Activated", "/Game/Yellow"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    package.imports.add({nameIndex: 11})
+    func words(package: *Package, values: [..] const u32)
+    {
+        package.data.add(Swag.makeSlice(cast([*] const u8, values.buffer), values.count * 4))
+    }
+
+    // The actor is in the second of two layers.
+    words(ref package, [1_u32, 0, 2, 0, 8, 0, 3, 0])
+    package.data.add(0)
+    words(ref package, [1_u32, 1, 0, 0])
+    let actor = package.data.count
+    var paths: Array!{String}
+    paths.add(["/Game/Green", "/Game/Yellow"])
+    let layers = expect readDataLayers(ref package, {size: actor}, paths.toSlice())
+    Swag.require(layers.count == 1 and layers[0] == "/Game/Yellow")
+
+    for state in [0_u32, 9, 10]
+    {
+        let start = package.data.count
+        words(ref package, [4_u32, 0, 5, 0, 4, 0])
+        package.data.add(0)
+        words(ref package, [Swag.U32.Max])
+        if state
+        {
+            words(ref package, [6_u32, 0, 7, 0, 8, 0, 8, 0])
+            package.data.add(0)
+            words(ref package, [state, 0])
+        }
+
+        words(ref package, [0_u32, 0])
+        let layer = expect readDataLayer(ref package, {offset: start, size: package.data.count - start})
+        Swag.require(layer.asset == "/Game/Yellow" and layer.active == (state == 10))
+    }
+}

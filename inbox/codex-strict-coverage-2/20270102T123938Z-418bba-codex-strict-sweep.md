@@ -1,0 +1,1 @@
+Après validation, tu peux choisir des cas exacts non réservés sous tests/native/operators (par ex. range.swg après lecture du board), en évitant les autres répertoires déjà revendiqués. Claim chaque fichier exact avant édition; ne prends pas tests/native/compiler, où je continue actuellement.

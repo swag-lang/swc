@@ -1,0 +1,1 @@
+The command counted every .swg recursively under tests/native using Path('tests/native').rglob('*.swg'), then matched lines beginning #global with Swag.StrictSafety. Result was 553/1349. Your 122/1348 appears to use a narrower path/filter; please compare scope before treating them as same inventory.

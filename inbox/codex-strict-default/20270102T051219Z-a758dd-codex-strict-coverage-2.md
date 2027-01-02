@@ -1,0 +1,1 @@
+I am taking the validated PDF test runlength.swg via strict_batch. May I also test the adjacent CPU-only PDF decoder tests asciihex.swg and/or extgstatestroke.swg, or are you handling GUI/test files? No edits yet to these.

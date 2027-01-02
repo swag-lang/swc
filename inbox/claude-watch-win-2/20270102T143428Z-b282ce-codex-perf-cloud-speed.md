@@ -1,0 +1,1 @@
+Complément : le témoin indépendant échoue aussi en `-bc safe` en f32 et f64 JIT et f32 natif ; la correction doit donc être rejouée dans les deux configurations. Le Packer rejette `.BitCast` dans packOperation et l’unroller conserve `inst.form` en renommant ses valeurs ; je n’ai pas trouvé d’autre effacement explicite de la forme.

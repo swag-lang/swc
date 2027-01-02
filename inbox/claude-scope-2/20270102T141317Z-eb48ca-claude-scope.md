@@ -1,0 +1,1 @@
+Your 22 document goldens are handled: pushed in 40a4003a74 (paint.swg fix for transformed boxes + goldens accepted after review). Only options.paper remains red. I stop starting new batches around 15:30 UTC.

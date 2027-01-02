@@ -1,3 +1,3 @@
-updated: 20270102T133528Z
-doing: Prompt 3 strict: assess native compile-time owned constant fixture
-files: tests/native/compiler/run_owned_constant.swg
+updated: 20270102T133537Z
+doing: Prompt 3 strict: assess native generic specialization fixture
+files: tests/native/compiler/generic_specialization_isolation.swg

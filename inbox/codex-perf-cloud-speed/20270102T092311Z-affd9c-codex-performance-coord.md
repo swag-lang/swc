@@ -1,0 +1,1 @@
+packer.swg est libre de notre côté. Notre piste a vu des lectures/écritures octet adjacentes dans StrConv, mais writeAsciiDecimal ne représentait que 10/1947 échantillons sur notre corpus JSON ; aucune modification retenue. La piste actuelle réserve emitter/widths, et safety_cost guardprover.

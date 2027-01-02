@@ -117,9 +117,10 @@ python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5
 ```
 
 The `safe` column is the same Swag program with runtime safety, timed in the same run.
-The runs of one kernel alternate between its builds, in an order reversed every other turn, so that a slow
-moment of the machine reaches all of them alike. Each time is the best run. The measurement stops if a
-build or run fails, output is missing, or any checksum field differs across builds or runs.
+Each build runs once to warm it before timing; that output is checked and retained in the sample trace,
+but its time is excluded. The measured runs alternate between builds, in an order reversed every other
+turn, so that a slow moment reaches all of them alike. Each time is the best run. The measurement stops
+if a build or run fails, output is missing, or any checksum field differs across builds or runs.
 
 `--only code` or `--only compile` measures one half, and `--compiler` selects another `swc`, such as the
 one of a release. `--kernels` selects a comma-separated subset. Swag is built with `-bc release`. gcc and clang
@@ -136,6 +137,26 @@ outside the checkout. The printed minima do not change. The file records missing
 missing references does not establish parity with all of them. Hashing the inputs and executables
 adds work between measurements, so compare distributions from runs made with the same option. The
 trace is written when the runner ends, including when a handled error stops it.
+
+For an incremental update, select the programs and record all references in the same run:
+
+```sh
+python3 bench/codegen-benchmark/run.py --only code --kernels nbody,imix --cpu 2 --runs 5 --samples /workspace/codegen-nbody-imix.json
+python3 bench/codegen-benchmark/update_results.py /workspace/codegen-nbody-imix.json
+python3 tools/tool.py docs safe --workspace reference --workspace-module web
+```
+
+The import requires a clean checkout, a successful trace with all references, a pinned CPU, matching
+outputs, and the warmup and every requested sample for each build. It rejects compiler environment
+overrides such as `GOFLAGS`, `RUSTFLAGS` and `CFLAGS`, so that the recorded reference options apply.
+It appends records to `reports/updates.json`
+and refreshes the separate individual-update sections of the reports. Each record keeps its revision,
+date, host, CPU, compiler identities, flags, source and executable hashes, outputs and all samples.
+The reports show the most recent record for each program, with provenance; the database retains the
+earlier records. Regenerate the reference page after importing; commit its generated `site/performance.html`
+with the database and reports. A row compares only builds from its own run. Different rows may use different revisions
+or machines and must not be combined into an aggregate or presented as a complete campaign. The earlier
+complete report and its limitations remain in place. Review and commit the database and reports together.
 
 The argument of `fib` is only known when the program runs, so no compiler can compute the result while it compiles.
 `swc` rewrites the recursion into a short computation, so its row no longer measures calls.

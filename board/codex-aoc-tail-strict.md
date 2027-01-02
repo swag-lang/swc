@@ -1,3 +1,3 @@
-updated: 20270102T102533Z
-doing: Prompt 3: migrate remaining low-risk native AoC test files
-files: tests/native/aoc/2022 days 5+; tests/native/aoc/2023 days 4+
+updated: 20270102T102625Z
+doing: Prompt 3: probe StrictSafety on native AoC 2025 day 1
+files: tests/native/aoc/aoc2025_day1_cafeteria_fresh_id_audit.swg

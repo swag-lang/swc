@@ -32,9 +32,10 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
 - Tags: #feature #ui #rendering #font
 - Evidence: specimen text is rendered without baseline, ascent/descent, line gap, em square, advance,
   bearings, bounding boxes, kerning deltas, or pixel-grid overlays. The selected glyph drawing
-  marks only its baseline, origin and advance.
-- Next: add optional typography guides to the specimen and the remaining ones to the selected glyph
-  view using exact face metrics.
+  shows its baseline, pen positions, side bearings, ink box and the face's `hhea` ascender and
+  descender.
+- Next: add optional typography guides to the specimen using exact face metrics, then the
+  typographic and Windows metrics and the line gap.
 - Done when: font versus typographic/Windows metrics are distinguished, baseline and advances
   align with rendered output, pixel grid and hinted/unhinted outlines can be compared where
   available, and overlays scale correctly at every sample size.

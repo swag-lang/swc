@@ -20,6 +20,22 @@ using Core
     requireError(try renderer.upload(ref scene), Errors.UnsupportedFormatError)
 }
 
+// An owned ordinary image also needs a worker for its mip chain.
+#test
+{
+    if not Swag.jit()
+    {
+        return
+    }
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = texturedSquares(1, {})
+    scene.images.add(maskMipChart())
+    var renderer = expect Renderer.create(gpu)
+    requireError(try renderer.uploadOwned(#move scene), Errors.UnsupportedFormatError)
+}
+
 // File-backed textures use a different worker entry point and must also refuse
 // to cook when compile-time execution has no worker.
 #test

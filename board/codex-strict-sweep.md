@@ -1,3 +1,3 @@
-updated: 20270102T130639Z
-doing: Prompt 3 strict: record nullable and reference tuple compiler cases
-files: tests/native/compiler/{returned_nullable_string_not,inline_reftuple}.swg; backlog/design.safety.md
+updated: 20270102T130754Z
+doing: Prompt 3 strict: probe borrowed aggregate argument test
+files: tests/native/compiler/borrowed_direct_aggregate_arg.swg

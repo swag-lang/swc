@@ -158,27 +158,6 @@ func shapeHexColor(source: string)->u32
     return drawingHexColor(source)
 }
 
-// The marks and gaps of a preset dash, in line widths, as Excel and Calc draw them.
-private func presetDashes(name: string)->Array!{f32}
-{
-    var result: #returntype
-    switch name
-    {
-    case "dash":          result = [4, 3]
-    case "dot":           result = [1, 3]
-    case "sysDash":       result = [3, 1]
-    case "sysDot":        result = [1, 1]
-    case "dashDot":       result = [4, 3, 1, 3]
-    case "lgDash":        result = [8, 3]
-    case "lgDashDot":     result = [8, 3, 1, 3]
-    case "lgDashDotDot":  result = [8, 3, 1, 3, 1, 3]
-    case "sysDashDot":    result = [3, 1, 1, 1]
-    case "sysDashDotDot": result = [3, 1, 1, 1, 1, 1]
-    }
-
-    return result
-}
-
 func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links: [..] const Package.Relationship)->WorksheetShape
 {
     var result: #returntype
@@ -650,7 +629,7 @@ impl WorksheetShape
             }
             else if token.isElement("prstDash")
             {
-                .dashes = presetDashes(token.attribute("val") orelse "")
+                .dashes = Package.presetDashRatios(token.attribute("val") orelse "")
             }
             else if token.isElement("ds")
             {

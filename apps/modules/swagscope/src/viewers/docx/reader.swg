@@ -4195,10 +4195,13 @@ private impl Reader
         else if .inRun and token.isElement("sym")
         {
             let code   = catch StrConv.toU32(Format.toString("0x%", token.attribute("char") orelse "")) orelse 0
-            let symbol = symbolText(token.attribute("font") orelse "", code)
+            let font   = token.attribute("font") orelse ""
+            let symbol = symbolText(font, code)
             .paragraphHasText = true
             .document.stylesSimplified = .document.stylesSimplified or symbol.isEmpty()
-            .appendInline(symbol.isEmpty() ? "&#9633;" : symbol)
+            // A Wingdings picture without a character is the bullet that the other office readers show.
+            let missing: string = Utf8.compare(font, "Wingdings", .Latin1NoCase) == 0 ? "&#8226;" : "&#9633;"
+            .appendInline(symbol.isEmpty() ? missing : symbol.toString())
         }
         else if .inRun and token.isElement("ptab")
         {

@@ -142,17 +142,11 @@ func bulletGlyph(font, authored: string)->String
     }
 
     let code  = cast(u32, Utf8.decodeRune(authored).c)
-    let glyph = Rtf.symbolRune(code >= 0xF000 and code < 0xF100 ? code - 0xF000 : code, wingdings)
+    let glyph = Package.symbolFontGlyph(code, wingdings)
     if glyph
     {
-        // The arrowheads and shadowed boxes of Wingdings are rare in text faces, so common marks stand for them.
         result.clear()
-        switch cast(u32, glyph)
-        {
-        case 0x27A2, 0x27A4: result.append(cast(rune, 0x25BA))
-        case 0x274F, 0x2750, 0x2751, 0x2752: result.append(cast(rune, 0x25A1))
-        default: result.append(glyph)
-        }
+        result.append(glyph)
     }
 
     return result

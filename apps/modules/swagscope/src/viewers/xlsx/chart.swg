@@ -460,18 +460,14 @@ func readDrawingSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTh
         }
 
         let value = token.attribute("val") orelse ""
-        if token.isElement("srgbClr")
-        {
-            color = drawingHexColor(value)
-        }
-        else if token.isElement("schemeClr")
+        if token.isElement("schemeClr")
         {
             let aliases = value == "tx1" ? "dk1" : value == "tx2" ? "dk2" : value == "bg1" ? "lt1" : value == "bg2" ? "lt2" : value
             color = drawingHexColor(theme.color(aliases))
         }
-        else if token.isElement("sysClr")
+        else if Pptx.SlideTheme.isColorElement(ref token)
         {
-            color = drawingHexColor(token.attribute("lastClr") orelse "")
+            color = drawingHexColor(Package.drawingColorValue(ref token).toString())
         }
         else if token.isElement("lumMod")
         {
@@ -513,12 +509,12 @@ func readDrawingSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTh
 
     if tint != 1
     {
-        ink = Color.lighter(ink, 1 - Math.saturate(tint))
+        ink = Package.drawingTintShade(ink, tint, true)
     }
 
     if shade != 1
     {
-        ink = Color.darker(ink, 1 - Math.saturate(shade))
+        ink = Package.drawingTintShade(ink, shade, false)
     }
 
     return ink.withAlpha(cast(u8, Math.round(Math.saturate(alpha) * 255))).argb

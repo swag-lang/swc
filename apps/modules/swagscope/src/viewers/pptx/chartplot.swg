@@ -207,16 +207,18 @@ impl ChartPlot
     func dashes(preset: string, width: f64)->String
     {
         let unit = Math.max(width, 1)
-        switch preset
+        var result: String
+        for ratio in Package.presetDashRatios(preset)
         {
-        case "dash":                  return Format.toString("%{f2} %{f2}", 4 * unit, 3 * unit)
-        case "sysDash":               return Format.toString("%{f2} %{f2}", 3 * unit, unit)
-        case "dot", "sysDot":         return Format.toString("%{f2} %{f2}", unit, unit)
-        case "lgDash":                return Format.toString("%{f2} %{f2}", 8 * unit, 3 * unit)
-        case "dashDot", "sysDashDot": return Format.toString("%{f2} %{f2} %{f2} %{f2}", 4 * unit, 3 * unit, unit, 3 * unit)
-        case "lgDashDot":             return Format.toString("%{f2} %{f2} %{f2} %{f2}", 8 * unit, 3 * unit, unit, 3 * unit)
-        default:                      return {}
+            if result.count
+            {
+                result += " "
+            }
+
+            result += Format.toString("%{f2}", ratio * unit)
         }
+
+        return result
     }
 
     // The coordinate of a value along the value axis.

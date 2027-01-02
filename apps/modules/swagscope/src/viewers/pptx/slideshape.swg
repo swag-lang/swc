@@ -389,26 +389,6 @@ func alphaColor(rgb: string, alpha: f32)->String
     return Format.toString("rgba(%,%,%,%{f4})", (value >> 16) & 255, (value >> 8) & 255, value & 255, alpha)
 }
 
-// The marks and gaps of a preset dash, in multiples of the line width.
-private func presetDashRatios(name: string)->Array!{f32}
-{
-    var result: #returntype
-    switch name
-    {
-    case "dash":          result = [4, 3]
-    case "sysDash":       result = [3, 1]
-    case "dot", "sysDot": result = [1, 1]
-    case "dashDot":       result = [4, 3, 1, 3]
-    case "lgDash":        result = [8, 3]
-    case "lgDashDot":     result = [8, 3, 1, 3]
-    case "lgDashDotDot":  result = [8, 3, 1, 3, 1, 3]
-    case "sysDashDot":    result = [3, 1, 1, 1]
-    case "sysDashDotDot": result = [3, 1, 1, 1, 1, 1]
-    }
-
-    return result
-}
-
 private func emuValue(token: *const Package.Token, name: string)->f32
 {
     let value = catch StrConv.toS64(token.attribute(name) orelse "") orelse 0
@@ -1109,7 +1089,7 @@ impl SlideShape
                 {
                     let dash = token.attribute("val") orelse ""
                     result.lineStyle  = dash == "dot" or dash == "sysDot" ? "dotted" : "dashed"
-                    result.dashRatios = presetDashRatios(dash)
+                    result.dashRatios = Package.presetDashRatios(dash)
                 }
                 else if inProperties and token.isElement("noFill")
                 {

@@ -148,59 +148,12 @@ impl SlideTheme
     // The color that a DrawingML color element names before its transforms, or an empty string.
     mtd const colorElement(token: *const Package.Token)->String
     {
-        func share(token: *const Package.Token, name: string)->f32
+        if not token.isElement("schemeClr")
         {
-            let value = catch StrConv.toS64(token.attribute(name) orelse "") orelse 0
-            return cast(f32, Math.clamp(value, 0_s64, 100_000)) / 100_000
+            return Package.drawingColorValue(token)
         }
 
-        let value  = token.attribute("val") orelse ""
-        var result = String.from(value)
-        if token.isElement("schemeClr")
-        {
-            result = .color(value)
-        }
-        else if token.isElement("sysClr")
-        {
-            result = String.from(token.attribute("lastClr") orelse "")
-        }
-        else if token.isElement("prstClr")
-        {
-            // DrawingML shortens three words of the CSS names.
-            var name: String
-            for pair in [["dk", "dark"], ["lt", "light"], ["med", "medium"]] where Utf8.startsWith(value, pair[0]) and not Utf8.startsWith(value, pair[1])
-            {
-                name = pair[1]
-                name += value[pair[0].count to]
-            }
-
-            // DrawingML writes the names in camel case and the table capitalizes them.
-            var wanted = name.isEmpty() ? String.from(value) : name
-            wanted.makeLower()
-            for it in #typeof(Argb).values
-            {
-                var known = String.from(it.name)
-                known.makeLower()
-                if known == wanted
-                {
-                    let rgb = Color.fromArgb(deref cast(*const Argb, unwrap it.value))
-                    result = Format.toString("%{X02}%{X02}%{X02}", rgb.r, rgb.g, rgb.b)
-                    break
-                }
-            }
-        }
-        else if token.isElement("scrgbClr")
-        {
-            let rgb = Color.fromLinear({share(token, "r"), share(token, "g"), share(token, "b"), 1})
-            result = Format.toString("%{X02}%{X02}%{X02}", rgb.r, rgb.g, rgb.b)
-        }
-        else if token.isElement("hslClr")
-        {
-            let hue = catch StrConv.toS64(token.attribute("hue") orelse "") orelse 0
-            let rgb = Color.fromHsl(cast(f32, Math.clamp(hue, 0_s64, 21_600_000)) / 21_600_000, share(token, "sat"), share(token, "lum"))
-            result = Format.toString("%{X02}%{X02}%{X02}", rgb.r, rgb.g, rgb.b)
-        }
-
+        let result = .color(token.attribute("val") orelse "")
         return Package.isRgbHex(result) ? result : String{}
     }
 
@@ -260,10 +213,8 @@ impl SlideTheme
         }
 
         let rgb      = catch StrConv.toU32(Format.toString("0x%", color)) { return {} }
-        let endpoint = tint ? 1.0_f32 : 0.0_f32
-        let source   = Color.fromArgb(0xFF000000 | rgb).toLinear()
         let amount   = cast(f32, Math.min(value, 100_000)) / 100_000
-        let adjusted = Color.fromLinear(Math.Vector4.lerp({endpoint, endpoint, endpoint, 1}, source, amount))
+        let adjusted = Package.drawingTintShade(Color.fromArgb(0xFF000000 | rgb), amount, tint)
         return Format.toString("%{X02}%{X02}%{X02}", adjusted.r, adjusted.g, adjusted.b)
     }
 
@@ -379,8 +330,7 @@ impl SlideTheme
                 let value       = cast(f32, amount) / 100_000
                 if linearTintShade
                 {
-                    let endpoint = token.isElement("tint") ? 1.0_f32 : 0.0_f32
-                    let adjusted = Color.fromLinear(Math.Vector4.lerp({endpoint, endpoint, endpoint, 1}, sourceColor.toLinear(), value))
+                    let adjusted = Package.drawingTintShade(sourceColor, value, token.isElement("tint"))
                     color = Format.toString("%{X02}%{X02}%{X02}", adjusted.r, adjusted.g, adjusted.b)
                     continue
                 }

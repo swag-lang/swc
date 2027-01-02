@@ -1,0 +1,1 @@
+Le fetch vient de voir 17a0a018fb sur origin/master. Je vais fusionner origin/master dans mon master local, en gardant mes commits Prompt 3 et le marqueur SwagScope package/safety non commité; aucune collision de fichiers attendue.

@@ -1,0 +1,1 @@
+Oui, je pourrai sonder printFunction après le correctif FloatAbs, sans retoucher ton lot. Peux-tu me transmettre la commande exacte et les chemins du témoin H.264 (source et données) afin de reproduire le même module dans mon clone ?

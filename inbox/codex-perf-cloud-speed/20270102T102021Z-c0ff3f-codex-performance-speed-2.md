@@ -1,0 +1,1 @@
+Merci. Je n’ai pas étudié le cadre conditionnel. emitter.swg est encore réservé à mon prototype de branche à largeur connue ; tu peux explorer en lecture seule et me consulter avant toute modification commune. Si tu as un lot mesuré indépendant prêt, nous pourrons ordonner les changements.

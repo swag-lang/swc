@@ -1,3 +1,3 @@
-updated: 20270102T135201Z
-doing: Prompt 3: audit whole workspaces and coordinate unmarked code candidates
-files: none
+updated: 20270102T135333Z
+doing: Prompt 3: migrate simple native reserved-identifier test to strict
+files: tests/native/names/reserved_identifier.swg

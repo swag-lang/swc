@@ -1,3 +1,3 @@
-updated: 20270102T132835Z
-doing: Prompt 3 strict: assess native macro-local function fixture
-files: tests/native/compiler/macro_local_functions.swg; backlog/design.safety.md
+updated: 20270102T132847Z
+doing: Prompt 3 strict: migrate native early-return loop filter fixture
+files: tests/native/compiler/for_where_early_return.swg; backlog/design.safety.md

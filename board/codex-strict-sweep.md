@@ -1,3 +1,3 @@
-updated: 20270102T091758Z
-doing: Refactor and probe strict migration for drop_array_scope
-files: tests/native/flow/drop_array_scope.swg, backlog/design.safety.md
+updated: 20270102T091842Z
+doing: Refactor and probe strict migration for catch_return_aggregate
+files: tests/native/flow/catch_return_aggregate.swg, backlog/design.safety.md

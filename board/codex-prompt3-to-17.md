@@ -1,3 +1,3 @@
-updated: 20270102T141907Z
-doing: Prompt 3: update audit inventory and coordinate next unclaimed migration
-files: none reserved after validation; coordinate before selecting next path
+updated: 20270102T143242Z
+doing: Prompt 3: probe safe whole-file migrations in native examples and loops
+files: tests/native/examples/enum_conditional_logic.swg

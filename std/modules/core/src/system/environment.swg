@@ -2,6 +2,56 @@
 #global namespace Env
 #global #[Swag.StrictSafety]
 
+// What is known of a desktop request.
+enum DesktopLaunchState
+{
+    Pending       // The launcher is still running, possibly for as long as the application it opened.
+    Succeeded     // The request was accepted.
+    Failed        // The request could not be started, or its launcher reported that it failed.
+}
+
+// A desktop request started by [[Core.Env.launchFile]], whose outcome can arrive later.
+//
+// Dropping a pending request leaves its launcher running.
+struct DesktopLaunch
+{
+    public readonly state: DesktopLaunchState     // Outcome known at the last poll.
+
+    internal process: Process
+}
+
+impl DesktopLaunch
+{
+    // Returns a request whose outcome is already known.
+    internal func settled(state: DesktopLaunchState)->DesktopLaunch
+    {
+        var result: #returntype
+        result.state = state
+        return result
+    }
+
+    // Looks for the end of the launcher without waiting, and returns the outcome known so far.
+    mtd poll()->DesktopLaunchState
+        where ends .process
+    {
+        if .state == .Pending
+        {
+            let ended = catch .process.tryWaitForExit(Time.Duration.fromMilliseconds(0))
+            {
+                .state = .Failed
+                return .state
+            }
+
+            if ended
+            {
+                .state = .process.exitCode() == 0 ? .Succeeded : .Failed
+            }
+        }
+
+        return .state
+    }
+}
+
 // Returns the process command-line arguments.
 //
 // The returned slice is borrowed from the runtime and remains valid for the

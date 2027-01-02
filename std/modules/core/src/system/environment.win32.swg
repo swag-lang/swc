@@ -233,6 +233,14 @@ public func openFile(path: string)->bool
     return not hasZeroByte(path) and shellExecute(nativePath(path))
 }
 
+// Opens a file or directory like [[Core.Env.openFile]] and returns the request already settled.
+//
+// The shell answers synchronously, so the result is never pending.
+public func launchFile(path: string)->DesktopLaunch
+{
+    return DesktopLaunch.settled(openFile(path) ? .Succeeded : .Failed)
+}
+
 // Opens `url` with the system's default handler and returns whether the system accepted it.
 //
 // Only an address [[Env.isWebUrl]] accepts is handed over; anything else is refused without being

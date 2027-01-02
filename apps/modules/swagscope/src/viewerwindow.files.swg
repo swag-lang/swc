@@ -1,5 +1,16 @@
 using Core, Gui, Pixel
 
+// How long a system launcher is watched. One still running then is the application it opened.
+private const DesktopLaunchWatchMicroseconds = 10_000_000_u64
+
+// One request handed to the system, kept until its outcome is known.
+internal struct DesktopLaunchWatch
+{
+    launch: Env.DesktopLaunch
+    action: String     // Caption of the action, for the failure message.
+    since:  u64        // Monotonic microseconds of the request.
+}
+
 impl ViewerWindow
 {
     mtd isExploring()->bool => .explorerActive and .explorer and .explorer.isLocallyVisible()
@@ -678,16 +689,10 @@ impl ViewerWindow
             }
 
         case ViewerCommands.OpenDefault:
-            if not Env.openFile(fileName)
-            {
-                .reportFileActionFailure(texts.ui_MenuOpenDefault)
-            }
+            .openWithSystem(fileName, texts.ui_MenuOpenDefault)
 
         case ViewerCommands.OpenSystemFolder:
-            if not Env.openFile(fileName)
-            {
-                .reportFileActionFailure(texts.explore_OpenSystemFolder)
-            }
+            .openWithSystem(fileName, texts.explore_OpenSystemFolder)
 
         case ViewerCommands.OpenWith:
             if not Env.openFileWith(fileName)
@@ -740,6 +745,57 @@ impl ViewerWindow
         }
 
         return true
+    }
+
+    // Hands `fileName` to the system, and reports a refusal even when it arrives after the request.
+    private mtd openWithSystem(fileName, action: string)
+    {
+        var watched: DesktopLaunchWatch
+        watched.launch = Env.launchFile(fileName)
+        watched.action = String.from(action)
+        watched.since  = Time.monotonicMicroseconds()
+        switch watched.launch.state
+        {
+        case .Failed:
+            .reportFileActionFailure(action)
+
+        case .Pending:
+            .desktopLaunches.add(#move watched)
+            if not .desktopLaunchTimer
+            {
+                .desktopLaunchTimer = .addTimer(200_ms)
+            }
+
+        default:
+            break
+        }
+    }
+
+    internal mtd pollDesktopLaunches()
+    {
+        for var index = .desktopLaunches.count; index > 0; index -= 1
+        {
+            let watched = ref .desktopLaunches[index - 1]
+            let state   = watched.launch.poll()
+
+            // A launcher still running after this long is the application itself.
+            if state == .Pending and Time.monotonicMicroseconds() - watched.since < DesktopLaunchWatchMicroseconds
+            {
+                continue
+            }
+
+            if state == .Failed
+            {
+                .reportFileActionFailure(watched.action.toString())
+            }
+
+            .desktopLaunches.removeAtOrdered(index - 1)
+        }
+
+        if .desktopLaunches.isEmpty()
+        {
+            .stopTimer(ref .desktopLaunchTimer)
+        }
     }
 
     private mtd reportFileActionFailure(action: string)

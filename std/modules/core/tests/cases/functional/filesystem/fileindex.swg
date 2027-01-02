@@ -267,3 +267,38 @@ using Swag
     Swag.require(progress.stamp.id == 124 and progress.stamp.next == 120)
     Swag.require((expect progress.read(buffer)) == 0)
 }
+
+// Names are found whatever their letter case, outside Latin letters too, before and after a reload.
+#test
+{
+    let root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("core_index_folding_%", Guid64.random()))
+    expect Directory.create(root)
+    defer discard catch Directory.delete(root, recurse: true)
+    for file in ["Červen.txt", "МОСКВА.txt", "ΣΟΦΙΑ.txt", "Été.txt"]
+    {
+        expect File.writeAllText(Path.combine(root, file), "x")
+    }
+
+    func check(index: *const FileIndex.Index)
+    {
+        var ids: Array!{u32}
+        for query in ["červen", "ČERVEN", "москва", "σοφια", "été", "ÉTÉ"]
+        {
+            let count = index.search(query, ref ids)
+            Swag.require(count == 1, query)
+        }
+    }
+
+    var index: FileIndex.Index
+    expect index.begin(root)
+    while index.advance() {}
+    check(ref index)
+
+    let snapshot = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("core_index_folding_%.index", Guid64.random()))
+    expect index.save(snapshot)
+    defer discard catch File.delete(snapshot)
+    var reloaded: FileIndex.Index
+    let bytes = expect File.readAllBytes(snapshot)
+    expect reloaded.loadSnapshot(bytes.toSlice())
+    check(ref reloaded)
+}

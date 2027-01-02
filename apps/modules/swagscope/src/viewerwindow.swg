@@ -213,6 +213,8 @@ struct ViewerWindow
     privacyTimer:            maybe *Timer
     nextPicture:             NextPicture
     fileWatchTimer:          maybe *Timer
+    desktopLaunches:         Array!{DesktopLaunchWatch}     // System requests whose refusal can still arrive.
+    desktopLaunchTimer:      maybe *Timer
     readingState:            ViewerReadingState
     linkHistory:             Viewer.History!{LinkVisit}     // Documents left by following links.
     applyingReadingRestore:  bool
@@ -673,6 +675,12 @@ impl IWnd for ViewerWindow
             }
 
             .privacy.clearCaches()
+            return
+        }
+
+        if evt.timer == .desktopLaunchTimer
+        {
+            .pollDesktopLaunches()
             return
         }
 

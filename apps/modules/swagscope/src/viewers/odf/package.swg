@@ -3,6 +3,16 @@
 
 using Core
 
+// Reports whether `type` names a document of `mediaType` or a template of that family.
+private func isPackageType(type, mediaType: string)->bool
+{
+    const Template = "-template"
+    return type == mediaType or
+           (type.count == mediaType.count + Template.count and
+            Utf8.startsWith(type, mediaType) and
+            Utf8.endsWith(type, Template))
+}
+
 // Shared bounded ODF package identity and encryption check before any content is read.
 func openPackage(fileName, mediaType, invalid, tooLarge, encrypted: string)->Archive.Zip fail
 {
@@ -10,6 +20,7 @@ func openPackage(fileName, mediaType, invalid, tooLarge, encrypted: string)->Arc
     let archive = try Archive.Zip.load(fileName)
 
     let mime = archive.tryFindEntry("mimetype")
+    var declared: String
     if mime
     {
         if mime.uncompressedSize > 256
@@ -18,7 +29,8 @@ func openPackage(fileName, mediaType, invalid, tooLarge, encrypted: string)->Arc
         }
 
         let mimeBytes = try Archive.Zip.loadEntry(fileName, mime)
-        if cast(string, mimeBytes.toSlice()) != mediaType
+        declared = String.from(cast(string, mimeBytes.toSlice()))
+        if not isPackageType(declared, mediaType)
         {
             fail Errors.InvalidFormatError{invalid}
         }
@@ -71,7 +83,10 @@ func openPackage(fileName, mediaType, invalid, tooLarge, encrypted: string)->Arc
     }
 
     // Some producers leave the package type only in the manifest's root entry.
-    if (rootEntry and rootType != mediaType) or (not mime and not rootEntry)
+    // Both declarations of the type, when present, have to agree.
+    if (rootEntry and not isPackageType(rootType, mediaType)) or
+       (rootEntry and mime and rootType != declared) or
+       (not mime and not rootEntry)
     {
         fail Errors.InvalidFormatError{invalid}
     }

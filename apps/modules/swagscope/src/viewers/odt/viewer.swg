@@ -17,7 +17,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .smokeFixture = "odt/sample.odt"
         .thumbnail    = ref loadThumbnail
-        .addSelectors(".odt")
+        .addSelectors(".odt;.ott")
     }
 
     return result

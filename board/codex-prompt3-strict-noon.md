@@ -1,3 +1,3 @@
-updated: 20270102T113857Z
-doing: Prompt 3 strict: probe dynamic any casts
-files: tests/native/casts/any.swg; tests/native/casts/array.swg
+updated: 20270102T114001Z
+doing: Prompt 3 strict: migrate static member storage test with TLS semantics
+files: tests/native/declarations/static_member_in_method.swg; tests/native/declarations/global_function_ptr.swg

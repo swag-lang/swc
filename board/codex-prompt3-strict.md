@@ -1,3 +1,3 @@
-updated: 20270102T055358Z
-doing: Prompt 3: probe strict safety for SwagCapture annotation callout tests
-files: apps/modules/swagcapture/tests/cases/functional/annotations/callout.swg
+updated: 20270102T055636Z
+doing: Prompt 3: identify a low-risk strict Video test while respecting active measurement window
+files: std/modules/video/tests/cases/functional

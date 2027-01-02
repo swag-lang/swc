@@ -525,9 +525,9 @@ acting on an entry that proposes a boundary change.
 - Tags: #bug #api
 - Evidence: `values[first until first]` with `first == values.count` gives an empty slice for a slice, and panics for an
   `Array`: `opSlice` checks `lower < .count` ("lower bound out of range"). Only the configurations with the tests see it, so
-  two functions of the compiler stopped in `devmode` and not in `release` until they went through `toSlice()`.
+  two functions of the compiler stopped in `safe` and not in `release` until they went through `toSlice()`.
 - Next: accept `lower == .count` for an empty range in `Array.opSlice` and in `StaticArray.opSlice`, as slices do.
-- Done when: a test takes the empty range at the end of both, in `devmode`.
+- Done when: a test takes the empty range at the end of both, in `safe`.
 
 ### std.core.075 — Decode the legacy encodings of the web
 

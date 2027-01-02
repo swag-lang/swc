@@ -29,8 +29,8 @@ func checkThemeRaster(source: [..] const u8, bytes: [..] const u8, size: s32, un
     }
     else
     {
-        // DevMode generates the assets, matching the GUI goldens. Fused floating-point
-        // code can round coverage one level differently; all other channels still agree.
+        // Fused floating-point code can round coverage one level differently from the
+        // code that generated the assets; all other channels still agree.
         for i in actual.byteCount
         {
             let tolerance = i % 4 == 3 ? 1 : 0

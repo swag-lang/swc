@@ -1550,10 +1550,10 @@ window samples the scene texture directly. Headless callers can request CPU read
 
 - Tags: #bug #test #flaky #rendering #3d
 - Evidence: on Windows, on 2026-12-25, `tests/cases/integration/finalgather.motion.swg:107` fails in every run, in
-  release and in devmode, on different checks each time, each by little: the corner step of `duo-blue` and `duo-amber`
+  release and in safe, on different checks each time, each by little: the corner step of `duo-blue` and `duo-amber`
   from 4.1 to 4.9 for a bound of 4, the wall stripes of `relay-silver` and `uplink-gold` from 1.01 to 1.23 for a bound
   of 1. Only the integrations of Windows with the Vulkan SDK run it (`integration.renderer.vulkan.long`).
-- Evidence: the test of the same file at line 13 failed once in devmode, its dark patches at 2.104 percent for a
+- Evidence: the test of the same file at line 13 failed once in safe, its dark patches at 2.104 percent for a
   bound of 2.1.
 - Evidence: the release after 0.1.1200 was published with this failure, by the choice of the owner.
 - Next: see why the rendered frames differ from one run to the next, then set each bound from the frames of many runs.
@@ -2146,7 +2146,7 @@ Moved entries have file-scoped identifiers. Use this index to find references th
 | <a name="stdprism080--recover-soft-light-on-the-foreground-pedestals-under-spot-lights"></a>`std.prism.080` | [std.prism.shadows.004](std.prism.shadows.md#stdprismshadows004--recover-soft-light-on-the-foreground-pedestals-under-spot-lights) Recover soft light on the foreground pedestals under spot lights |
 | <a name="stdprism081--show-the-lit-diffuser-on-enclosed-area-lights"></a>`std.prism.081` | [std.prism.gi.019](std.prism.gi.md#stdprismgi019--show-the-lit-diffuser-on-enclosed-area-lights) Show the lit diffuser on enclosed area lights |
 | <a name="stdprism084--fit-the-prism-cpu-goldens-to-the-repository-golden-layout"></a>`std.prism.084` | [std.prism.validation.004](std.prism.validation.md#stdprismvalidation004--fit-the-prism-cpu-goldens-to-the-repository-golden-layout) Fit the Prism CPU goldens to the repository golden layout |
-| <a name="stdprism085--keep-the-cpu-device-functional-tests-valid-and-cheap-in-devmode"></a>`std.prism.085` | [std.prism.validation.005](std.prism.validation.md#stdprismvalidation005--keep-the-cpu-device-functional-tests-valid-and-cheap-in-devmode) Keep the CPU-device functional tests valid and cheap in DevMode |
+| <a name="stdprism085--keep-the-cpu-device-functional-tests-valid-and-cheap-in-safe"></a>`std.prism.085` | [std.prism.validation.005](std.prism.validation.md#stdprismvalidation005--keep-the-cpu-device-functional-tests-valid-and-cheap-in-safe) Keep the CPU-device functional tests valid and cheap in Safe |
 | <a name="stdprism086--take-the-cpu-versus-vulkan-oracle-out-of-the-default-passes"></a>`std.prism.086` | [std.prism.validation.006](std.prism.validation.md#stdprismvalidation006--take-the-cpu-versus-vulkan-oracle-out-of-the-default-passes) Take the CPU-versus-Vulkan oracle out of the default passes |
 | <a name="stdprism087--add-the-prism-goldens-the-first-set-does-not-cover"></a>`std.prism.087` | [std.prism.validation.007](std.prism.validation.md#stdprismvalidation007--add-the-prism-goldens-the-first-set-does-not-cover) Add the Prism goldens the first set does not cover |
 | <a name="stdprism091--cover-the-production-brdf-table-and-studio-environment-with-a-golden"></a>`std.prism.091` | [std.prism.validation.008](std.prism.validation.md#stdprismvalidation008--cover-the-production-brdf-table-and-studio-environment-with-a-golden) Cover the production BRDF table and studio environment with a golden |

@@ -94,8 +94,8 @@ for the release campaign, which uses the Release compiler and pairs a local Wind
 Windows alone can prove, with a Linux session that runs the rest.
 After every Swag Capture change, finish by building its Release application in the main checkout:
 `python tools/tool.py apps build swagcapture -bc release`.
-Use the devmode `swc`, which `dm` selects, for a focused reproducer when a compiler defect is suspected.
-Use `-bc devmode` for a focused comparison when a failure may be specific to the Release program
+Use the checked `swc`, which `safe` selects, for a focused reproducer when a compiler defect is suspected.
+Use `-bc safe` for a focused comparison when a failure may be specific to the Release program
 configuration. `--configuration` and `-bc` select the compiled program configuration independently
 of the compiler executable. Tag large scale-boundary tests with `stress` for focused selection.
 The `functional` pass includes them.

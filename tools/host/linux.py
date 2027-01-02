@@ -67,7 +67,7 @@ def main():
     command = ['wsl.exe', '--distribution', os.environ.get('SWC_WSL_DISTRO', 'Ubuntu-24.04'),
                '--exec', 'bash', '-c', SESSION, 'swag-linux',
                os.environ.get('SWC_WSL_SOURCE', ''), str(root),
-               args.action, 'release' if args.release else 'devmode', *args.arguments]
+               args.action, 'release' if args.release else 'safe', *args.arguments]
     return subprocess.call(command)
 
 

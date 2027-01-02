@@ -351,7 +351,7 @@ it, so discuss the contract before the code.
 - `contractFloats` rounds a product and the sum that uses it once instead of twice. It works on each function as the
   sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
   a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it
-  with `backend.math.fma`, which `release` and `release-safe` set. An expression whose operands are all constants is
+  with `backend.math.fma`, which `release` and `safe` set. An expression whose operands are all constants is
   computed by the semantic pass, one operation after the other: its value is the same in every configuration.
 - What it leaves alone is stated by the sources: a product read twice, a total that a loop adds to unless it is a vector,
   whose turns would wait longer, and a function under `Swag.StrictFloat`. A loop of two to eight turns that starts a new
@@ -387,7 +387,7 @@ it, so discuss the contract before the code.
   keeps the bits when both agree and forgets them otherwise.
   They also extend an index of 32 bits before a constant is added to it, when the sum cannot wrap: the constant then goes
   in the address, and one extension serves all the accesses around an index.
-  The index of an array, a slice or a string is an error when it is negative, which `devmode` checks. The program tells
+  The index of an array, a slice or a string is an error when it is negative, which `safe` checks. The program tells
   it with the extension of the index in `release`, which then needs no sign: the number is already extended where it is
   computed. The index of a pointer can be negative, and keeps its sign.
   It also takes the only side of a choice that a loop can reach, as in `while left { bit = left ? last(left) : 0 }`.
@@ -1073,7 +1073,7 @@ follows the others for the subset it accepts: a case enters its tests with the f
   `lowerSources`. `ParseOptions` holds what the parser accepts: how deep the source nests, how long a chain such
   as `a + b + c` is, whose tree is as deep as it is long, and how many functions with a `#fwd` parameter are one
   inside the other, which each double the tree. `DepthLimit` bounds the semantic pass. A pass that walks the tree
-  or the types by calling itself must fit in these limits, with the `devmode` compiler too.
+  or the types by calling itself must fit in these limits, with the `safe` compiler too.
 - No layer exists only for embedding. A host combines the same layers as the compiler.
 
 ## Building and trying it

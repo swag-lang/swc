@@ -107,7 +107,7 @@ being compiled by it.
 - Tags: #test #validate #windows
 - Evidence: the `opDrop` of the global variables runs at the end of the program. On Linux this showed that `audio`
   left its engine running, which blocked the program. Nothing ran on Windows with this change.
-- Evidence: the `opDrop` of the global variables runs at the end of the program. On Windows, in release and devmode, a
+- Evidence: the `opDrop` of the global variables runs at the end of the program. On Windows, in release and safe, a
   DLL with such a variable loads and closes twice and drops it each time, and the test programs of `swagcapture`,
   `swagvault` and `swagscope` end without an error.
 - Next: with the compiler of `master`, close `swagcapture`, `swagvault` and `swagscope`, and run their tests. Load and

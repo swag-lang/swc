@@ -14,7 +14,7 @@ python tools/tool.py swc
 
 The first run downloads the release and checks its content. The release builds the sources, then the result
 builds them again until two results in a row are identical. The last one is installed in
-`tools/compiler/swc/.output/release`, and one with internal validation in `tools/compiler/swc/.output/devmode`.
+`tools/compiler/swc/.output/release`, and one with internal validation in `tools/compiler/swc/.output/safe`.
 
 ## Register the checkout
 

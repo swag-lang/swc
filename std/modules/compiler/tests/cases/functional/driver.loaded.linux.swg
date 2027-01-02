@@ -116,7 +116,7 @@ const Loader = #raw """
 {
     var work: DriverWorkspace
     work.add("loaded.swg", Loaded)
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         work.require(Format.toString("build -f loaded.swg -ak shared-library -od % -bc % -s", configuration, configuration), "exit 0\n")
         let library = Path.combine(work.directory, Path.combine(configuration, "loaded.so"))
@@ -260,10 +260,10 @@ const Recognizing = #raw """
     var work: DriverWorkspace
     work.add("lib.swg", String.join("\n", "#global public", Common, Raising).toString())
     work.require("build -f lib.swg -ak shared-library --module-namespace Same -od one -bc release -s", "exit 0\n")
-    work.require("build -f lib.swg -ak shared-library --module-namespace Same -od two -bc devmode -s", "exit 0\n")
+    work.require("build -f lib.swg -ak shared-library --module-namespace Same -od two -bc safe -s", "exit 0\n")
     work.require("build -f lib.swg -ak shared-library --module-namespace Another -od other -bc release -s", "exit 0\n")
     const Seen = "true false true true 7 no way | 4 false 5 81 true | 11 12 -1 55\n"
-    for configuration in ["devmode", "release"]
+    for configuration in ["safe", "release"]
     {
         for engine in ["native", "jit"]
         {

@@ -948,7 +948,7 @@ Each viewer's category reference product and remaining work are recorded in its 
 Run a focused test with:
 
 ```text
-python tools/tool.py apps dm test swagscope --test-file <plan>.swg
+python tools/tool.py apps safe test swagscope --test-file <plan>.swg
 ```
 
 `python tools/tool.py apps build swagscope -bc release` builds one executable containing all viewers
@@ -956,7 +956,7 @@ and the shader compiler of Prism on Windows and Linux. The build does not need t
 Linux Release executable uses system graphics and C libraries and can open the registered
 fixtures offline from a directory containing only the executable.
 
-`python tools/tool.py apps dm smoke swagscope` checks bounded startup of the shipped executable. Add
+`python tools/tool.py apps safe smoke swagscope` checks bounded startup of the shipped executable. Add
 `--run-arg=--review-viewers=<absolute-fixture-directory>` to open every plugin's registered fixture
 and select that plugin explicitly. This optional review waits for presentable content and returns
 a nonzero exit code when a fixture is missing or a plugin cannot open it.

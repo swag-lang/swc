@@ -54,7 +54,7 @@ private func buildForWindows(source, options: string)->String
         #main { Swag.print(Year, Kept) }
 
         """
-    for config in ["devmode", "release"]
+    for config in ["safe", "release"]
     {
         let built = buildForWindows(Source, Format.toString("-bc %", config))
         requirePart(built, "exit 0\n")
@@ -98,7 +98,7 @@ private func buildForWindows(source, options: string)->String
         #main { Swag.print(Mixed) }
 
         """
-    let built = buildForWindows(Source, "-bc devmode")
+    let built = buildForWindows(Source, "-bc safe")
     requirePart(built, "exit 0\n")
 }
 
@@ -125,7 +125,7 @@ private func buildForWindows(source, options: string)->String
         #main { Swag.print(Milliseconds) }
 
         """
-    let built = buildForWindows(Source, "-bc devmode")
+    let built = buildForWindows(Source, "-bc safe")
     Swag.require(built.contains("exit 0\n"), built.toString())
 }
 

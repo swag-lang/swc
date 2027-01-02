@@ -31,7 +31,7 @@ const Library = """
         }
 
         """)
-    work.require("a.swgs one --two run", "one|--two|run|devmode\nexit 0\n")
+    work.require("a.swgs one --two run", "one|--two|run|safe\nexit 0\n")
     work.require("-bc release a.swgs", "release\nexit 0\n")
     work.require("missing.swgs", "error[cmd_err_invalid_file]: cannot use file 'missing.swgs': path does not exist\nexit 1\n")
     work.require("--nothing a.swgs", "error[cmd_err_invalid_arg]: unknown command-line argument '--nothing'\nhelp: run 'help <command>' to list the options for the command\n")

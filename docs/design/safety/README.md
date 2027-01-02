@@ -11,7 +11,7 @@ costs little, and an answer in a second is worth a lot.
 
 ## The guarantee
 
-In a program built in `release-safe`, whose modules are all strict, and whose [trusted](#trusted-code) blocks keep the
+In a program built in `safe`, whose modules are all strict, and whose [trusted](#trusted-code) blocks keep the
 promise that they state:
 
 | Fault | What excludes it |
@@ -1029,7 +1029,7 @@ the program, so it is not checked; the functions that it calls are.
 | All the safety analyses of a strict module | Half of the instructions of today's analyses on the same module |
 | `sema` on `core`, `gui`, `pixel`, `swagscope` | Not slower than today |
 | After an edit in one body | Nothing for the functions that did not change |
-| Tests of values in `release-safe` | 3% on the median of `bench`, and 10% on the worst one |
+| Tests of values in `safe` | 3% on the median of `bench`, and 10% on the worst one |
 | Functions with a clause to write | One in four over the workspaces. A module over two in five says why |
 | Any rule | A cost nearly proportional to the size of the function |
 
@@ -1109,8 +1109,8 @@ are not known.
 On 2026-12-24, by the owner, with the [measures](measures.md):
 
 1. **Clauses after `where`**, and not attributes. The rest uses attributes that exist or follow their form.
-2. **The guarantee is in `release-safe`.** The tests cost 17% on the median, too much for `release`. On 2026-12-31 the
-   owner settled that strict safety never adds a test to a program: `release` against `release-safe` alone does.
+2. **The guarantee is in `safe`.** The tests cost 17% on the median, too much for `release`. On 2026-12-31 the
+   owner settled that strict safety never adds a test to a program: `release` against `safe` alone does.
 3. **Windows end between two events.** The classes, such as `ends any Wnd.items`, stay in the design, but a handler does
    not need one.
 4. **Private functions have no clause.** This costs an order inside a file, and the clause of one function in five.

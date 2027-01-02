@@ -44,9 +44,9 @@ private func requirePart(work: *DriverWorkspace, command, part: string, isThere 
     requirePart(ref work, "test -w w -bc release", "workspace ok")
     Swag.require(work.has(Format.toString("w/.output/a/test/release/x86_64/a.test%", ProgramSuffix)))
     requirePart(ref work, "build -w w", "workspace ok")
-    Swag.require(work.has(Format.toString("w/.output/a/executable/devmode/x86_64/a%", ProgramSuffix)))
+    Swag.require(work.has(Format.toString("w/.output/a/executable/safe/x86_64/a%", ProgramSuffix)))
     requirePart(ref work, "build -w w --artifact-kind shared-library", "workspace ok")
-    Swag.require(work.has(Format.toString("w/.output/a/shared-library/devmode/x86_64/a%", LibrarySuffix)))
+    Swag.require(work.has(Format.toString("w/.output/a/shared-library/safe/x86_64/a%", LibrarySuffix)))
 }
 
 // A setup and a script can load sources, which import and load as they do.

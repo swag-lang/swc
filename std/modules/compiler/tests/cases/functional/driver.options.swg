@@ -42,7 +42,7 @@ const Unreachable = "func a()\n{\n    return\n    Swag.assert(true)\n}\n"
         {
           let cfg = unwrap Swag.compiler().getBuildCfg()
           cfg.backendKind = .Executable
-          Swag.print(cfg.name, "|", cfg.moduleNamespace, "|", cfg.backend.optimLevel == .O1, "|", #cpu, "\\n")
+          Swag.print(cfg.name, "|", cfg.moduleNamespace, "|", cfg.backend.optimLevel == .O2, "|", #cpu, "\\n")
         }
 
         """)

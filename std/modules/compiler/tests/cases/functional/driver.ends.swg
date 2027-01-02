@@ -68,7 +68,7 @@ private func makeWorkspace()->DriverWorkspace
     var work = makeWorkspace()
     for engine in ["jit", "interpreter", "native"]
     {
-        for configuration in ["devmode", "release"]
+        for configuration in ["safe", "release"]
         {
             let options = Format.toString("run --module w/modules/beta -e % -bc % -od out -s", engine, configuration)
             work.require(options, "+a1 +a2 +a3 +b main -b drop 6 drop 7 drop 4 -a3 -a2 -a1 drop 13 drop 12 drop 11 exit 0\n")
@@ -102,7 +102,7 @@ private func requireRuns(source, expected: string, loc = #callerlocation)
     work.add("a.swg", String.join(Head, source))
     for engine in ["jit", "native"]
     {
-        for configuration in ["devmode", "release"]
+        for configuration in ["safe", "release"]
         {
             work.require(Format.toString("run -f a.swg -e % -bc % -od out -s", engine, configuration), Format.toString("%exit 0\n", expected).toString(), loc)
         }

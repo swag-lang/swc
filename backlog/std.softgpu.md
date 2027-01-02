@@ -74,7 +74,7 @@ math operations use `Core.Math`. The module design lives in
 - Tags: #test #validate #conformance #windows
 - Evidence: `Core.Math.mulAdd` and compiler floating-point contraction are exercised in different
   configurations, but image and raster results have not been compared across them on Windows.
-- Next: run the affected sampler and raster tests in Release and DevMode on Windows and compare
+- Next: run the affected sampler and raster tests in Release and Safe on Windows and compare
   their recorded outputs.
 - Done when: results match or the exact configuration-dependent operation is documented and tested.
 

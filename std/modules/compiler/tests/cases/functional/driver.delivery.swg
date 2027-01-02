@@ -38,7 +38,7 @@ using Core
     let artifact = #os == .Windows ? ".output/invariant.test.exe" : ".output/invariant.test"
     Swag.require(work.has(artifact))
 
-    let safe = work.run("test -f invariant.swg -bc release-safe --delivery --test-file invariant.swg")
+    let safe = work.run("test -f invariant.swg -bc safe --delivery --test-file invariant.swg")
     Swag.require(Utf8.contains(safe, "optimization=O2, safety=0xFFFF, assertions=on") and
                  Utf8.contains(safe, "delivery invariant failed") and
                  not Utf8.contains(safe, "jit ok:") and
@@ -79,7 +79,7 @@ using Core
         }
 
         """)
-    let changed = work.run("test --module m -bc release-safe --delivery")
+    let changed = work.run("test --module m -bc safe --delivery")
     Swag.require(Utf8.contains(changed, "optimization=O0, safety=0x0001, assertions=off") and
                  Utf8.contains(changed, "check still runs") and
                  Utf8.contains(changed, "require still runs") and
@@ -88,7 +88,7 @@ using Core
     let artifact = #os == .Windows ? ".output/m.test.exe" : ".output/m.test"
     Swag.require(work.has(artifact))
 
-    let override = work.run("test --module m -bc release-safe --delivery -O 1")
+    let override = work.run("test --module m -bc safe --delivery -O 1")
     requirePart(override, "optimization=O1, safety=0x0001, assertions=off")
 }
 

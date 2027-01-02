@@ -11,7 +11,7 @@ enum Form
     Shifted      // The high bits of any byte are a valid amount
 }
 
-// Shifts by an amount that comes from byte `argument & 7` of a table, with the check that release-safe adds.
+// Shifts by an amount that comes from byte `argument & 7` of a table, with the check that safe adds.
 func makeByteShiftData(form: Form)->IrModule
 {
     var module: IrModule

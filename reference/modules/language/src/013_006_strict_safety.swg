@@ -5,12 +5,12 @@
 # Strict Safety
 
 Put `#global #[Swag.StrictSafety]` at the start of a source file to enable strict
-checking for that file. The compiler checks the file in `devmode`, `release`
-and `release-safe`. It checks how a function body uses storage and synchronization
+checking for that file. The compiler checks the file in `safe`, `release`
+and `safe`. It checks how a function body uses storage and synchronization
 against the signature clauses that tell its callers about those effects.
 
 Runtime guards still follow the build configuration. They are enabled by default
-in `devmode` and `release-safe` and disabled by default in `release`.
+in `safe` and disabled by default in `release`.
 See [Runtime Safety Checks](#_013_002_safety_swg_Runtime_Safety_Checks) for settings, assertions and
 value argument stability.
 

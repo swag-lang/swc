@@ -15,7 +15,7 @@
             #main { let s = N.S{1}
              Swag.print(#cpu, " ", #cfg, " ", f(), " ", N.f(), " ", s.g()) }
             """
-    expectOutput(source, "x86_64 devmode f N.f N.S")
+    expectOutput(source, "x86_64 safe f N.f N.S")
 }
 
 #test

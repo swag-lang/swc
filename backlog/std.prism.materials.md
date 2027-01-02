@@ -433,7 +433,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   filter until the cone accounts for more than the nearest depth at its center.
 - Evidence: generated tangents are not the cause of CompareAnisotropy's cap. The importer now
   generates missing tangents with MikkTSpace (`Primitive.generateTangents`, `src/scene/geometry/mikktspace.swg`)
-  instead of the renderer's per-vertex average. In devmode its corners match the Sample Viewer's
+  instead of the renderer's per-vertex average. In safe its corners match the Sample Viewer's
   MikkTSpace build to 6e-7 on the 18 corpus scenes that need generated tangents, except one
   SheenWoodLeatherSofa corner that a double-precision port of the C code also gets differently.
   Release, which contracts into fused multiply-adds, also flips 51 of PlaysetLightTest's 367,383

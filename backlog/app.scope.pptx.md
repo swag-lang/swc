@@ -202,7 +202,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 - Tags: #bug #test #concurrency
 - Next: make `viewers/pptx/search.swg` print the match count, the first slide and whether the search is complete when
-  its replaced-query case fails, then run `python tools/tool.py batches -bc devmode --module apps/swagscope` until it
+  its replaced-query case fails, then run `python tools/tool.py batches -bc safe --module apps/swagscope` until it
   does.
 - Done when: the cause is fixed with a test that fails without the fix.
 - Evidence: at `6ecab117d1`, on Linux, in that batch run, the case "Closing the window, or replacing its query, while

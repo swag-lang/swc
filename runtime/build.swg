@@ -67,8 +67,8 @@ namespace Swag.Build
     enum BackendOptimLevel: u8
     {
         O0 = 0     // No backend optimization.
-        O1 = 1     // Everything that does not cost compilation time; the 'devmode' preset.
-        O2 = 2     // Also what does; the 'release' and 'release-safe' presets.
+        O1 = 1     // Everything that does not cost compilation time.
+        O2 = 2     // Also what does; the 'safe' and 'release' presets.
     }
 
     // Iterations policy overrides; every zero field selects the compiler default.
@@ -149,8 +149,8 @@ namespace Swag.Build
 
     // Floating-point policy for this compilation.
     //
-    // The release preset enables 'fma', 'noNaN', 'noInf', and 'noSignedZero'. The devmode
-    // preset leaves all fields false, and every preset leaves 'unsafe' false. Setting it lets loop
+    // Both presets enable 'fma' and 'noSignedZero'. The release preset also enables 'noNaN' and
+    // 'noInf'. Every preset leaves 'unsafe' false. Setting it lets loop
     // sums regroup their additions, which can change rounding, overflow, and the sign of zero.
     // These flags respect the passes enabled by [[Swag.Build.Backend.optimLevel]].
     struct BackendMath
@@ -340,7 +340,7 @@ namespace Swag.Build
             resAppCompany:     maybe string     // For an executable, the associated company name
             resAppCopyright:   maybe string     // For an executable, the associated copyright notice
             genDoc:            GenDoc           // Parameters for document generation
-            registeredConfigs: string = "devmode|release|release-safe"     // Registered build configuration names used by --build-cfg and #cfg
+            registeredConfigs: string = "safe|release"     // Registered build configuration names used by --build-cfg and #cfg
         }
     }
 }

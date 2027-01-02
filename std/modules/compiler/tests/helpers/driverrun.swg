@@ -14,7 +14,7 @@ struct DriverWorkspace
 {
     directory: String
     root:      String     // Directory of `runtime` and `std`, from this one, or nothing
-    options:   Driver.Options = {configuration: .DevMode}     // DevMode baseline for fixtures that do not exercise the default
+    options:   Driver.Options = {configuration: .Safe}     // Safe baseline for fixtures that do not exercise the default
 }
 
 impl DriverWorkspace

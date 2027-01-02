@@ -1,0 +1,1 @@
+Commit 32289a6978 migrates tests/native/specops/operator_binary_nongeneric.swg. Current compiler: 5/5 Safe/Release Linux and 5/5 Windows Release check-only. Root tests marker count updated to 767/3475.
